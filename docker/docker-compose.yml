@@ -111,9 +111,9 @@ services:
     environment:
       # Server type
       TYPE: "PAPER"
-      # Paper 26.3 build 258 includes the fire-damage, potion-splash, and respawn-radius fixes.
+      # Paper 26.3 build 270 includes the fire-damage, potion-splash, and respawn-radius fixes.
       VERSION: "26.3"
-      PAPER_BUILD: "258"
+      PAPER_BUILD: "270"
       EULA: "TRUE"
 
       # itzg treats MEMORY as an -Xmx size. Empty keeps the percentage heap.

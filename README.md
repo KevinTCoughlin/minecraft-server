@@ -33,7 +33,7 @@ A config-driven PaperMC server setup with Kotlin/Java plugin development capabil
 This release requires **Java 25** and **Paper 26.3**. Java 21 and Minecraft 1.21.x users should stay on the previous release.
 
 - **Java 25** (Eclipse Temurin). Paper 26.3 does not start on Java 21.
-- **Gradle 9.8** via the wrapper (`./gradlew`). Gradle 8 cannot run on Java 25.
+- **Gradle 9.9.3** via the wrapper (`./gradlew`). Gradle 8 cannot run on Java 25.
 - **Docker & Docker Compose** (optional, for containerized deployment)
 - **Minecraft Java Edition** client (to connect)
 
@@ -301,7 +301,7 @@ class MyPlugin : JavaPlugin() {
 - **bukkit.yml**: Bukkit-level settings
 - **spigot.yml**: Spigot performance tuning
 
-Paper 26.3 build 258 is the pinned server and plugin API. What that build changes, which plugins were checked, and what to retest before a future 26.4 move are in [Paper 26.4 prep](docs/paper-26.4-prep.md).
+Paper 26.3 build 270 is the pinned server and plugin API. What that build changes, which plugins were checked, and what to retest before a future 26.4 move are in [Paper 26.4 prep](docs/paper-26.4-prep.md).
 
 ### Optional RCON (Disabled by Default)
 
