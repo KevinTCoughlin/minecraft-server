@@ -50,6 +50,34 @@ verify_sha256() {
     [[ "$actual" == "$expected" ]]
 }
 
+# Paper 26.3 builds 271 and 272 are denied. Build 271 (f03aa8b) changed
+# PlayerKickEvent leaveMessage null handling and regressed the default
+# disconnect leave message. Build 272 has the same regression. Build 273
+# (f9a9898) fixes it, so a bump from 270 must land on 273 or newer.
+# These ids are 26.3-only; the same numbers on another Minecraft version
+# are unrelated and are not skipped.
+DENIED_PAPER_26_3_BUILDS=(271 272)
+
+# Print the chosen build object from a Fill v3 builds array on stdin.
+# $1 is a JSON array of build ids to skip (use [] to skip none).
+select_paper_build() {
+    local denied_json="${1:-[]}"
+    jq -cr --argjson denied "$denied_json" '
+        def allowed: ((.id | tonumber) as $id | $denied | index($id) | not);
+        (map(select(.channel == "STABLE" and .downloads["server:default"] != null and allowed)) | max_by(.id)) //
+        (map(select(.downloads["server:default"] != null and allowed)) | max_by(.id)) //
+        empty
+    '
+}
+
+# Tests source this file to call select_paper_build without downloading.
+if [[ "${UPDATE_PAPER_SOURCE_ONLY:-}" == "1" ]]; then
+    if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+        return 0
+    fi
+    exit 0
+fi
+
 API_URL="https://fill.papermc.io/v3"
 API_ORIGIN="https://fill.papermc.io"
 USER_AGENT="minecraft-server-update/1.0 (https://github.com/KevinTCoughlin/minecraft-server)"
@@ -135,12 +163,12 @@ log_step "Finding latest build..."
 BUILDS_JSON=$(curl -fsSL --retry 3 \
     -H "User-Agent: ${USER_AGENT}" \
     "${API_URL}/projects/paper/versions/${MC_VERSION}/builds")
-BUILD_INFO=$(jq -cr '
-    . as $builds
-    | ($builds | map(select(.channel == "STABLE" and .downloads["server:default"] != null)) | max_by(.id)) //
-      ($builds | map(select(.downloads["server:default"] != null)) | max_by(.id)) //
-      empty
-' <<< "$BUILDS_JSON")
+if [[ "$MC_VERSION" == "26.3" ]]; then
+    denied_json=$(printf '%s\n' "${DENIED_PAPER_26_3_BUILDS[@]}" | jq -sc '.')
+else
+    denied_json='[]'
+fi
+BUILD_INFO=$(select_paper_build "$denied_json" <<< "$BUILDS_JSON")
 
 if [[ -z "$BUILD_INFO" ]]; then
     log_error "Could not find builds for version ${MC_VERSION}"

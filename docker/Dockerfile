@@ -16,8 +16,9 @@ RUN apk add --no-cache \
 WORKDIR /download
 
 # Download Paper directly with error handling
-# Pin the newest Paper 26.3 build that contains the audited 228/229/233 fixes.
-# Build 270 (2026-11-29) is that build. Override PAPER_BUILD only to move forward.
+# Pin the newest audited Paper 26.3 build. Build 270 (2026-11-29) is that
+# build. Do not bump to 271 or 272: 271 (f03aa8b) regressed default disconnect
+# leave messages and 273 (f9a9898) fixes it. See docs/paper-26.4-prep.md.
 ARG MC_VERSION=26.3
 ARG PAPER_BUILD=270
 RUN set -e && \

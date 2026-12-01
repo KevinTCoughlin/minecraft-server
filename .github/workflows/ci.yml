@@ -38,6 +38,10 @@ jobs:
       - name: Test management scripts
         run: tests/scripts-portability.sh
 
+      - name: Test entrypoint stop before ready
+        if: runner.os == 'Linux'
+        run: tests/entrypoint-stop.sh
+
   build:
     runs-on: ubuntu-latest
     permissions:

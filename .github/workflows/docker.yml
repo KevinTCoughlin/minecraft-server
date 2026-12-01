@@ -16,6 +16,7 @@ on:
       - 'scripts/jvm-opts.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
+      - 'tests/docker-stop-early.sh'
       - 'tests/compose-smoke.sh'
       - '.github/workflows/docker.yml'
   pull_request:
@@ -32,6 +33,7 @@ on:
       - 'scripts/jvm-opts.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
+      - 'tests/docker-stop-early.sh'
       - 'tests/compose-smoke.sh'
       - '.github/workflows/docker.yml'
   workflow_dispatch:
@@ -136,6 +138,9 @@ jobs:
 
       - name: Smoke test server boot
         run: tests/docker-smoke.sh "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
+
+      - name: Smoke test stop during startup
+        run: tests/docker-stop-early.sh "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
 
       - name: Smoke test boot without a memory limit
         run: tests/docker-smoke-nolimit.sh "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"

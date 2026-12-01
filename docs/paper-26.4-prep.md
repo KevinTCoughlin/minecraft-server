@@ -1,8 +1,14 @@
 # Paper 26.3 build 270 and a future 26.4 login change
 
-This server runs **Paper 26.3 build 270** (published 2026-11-29, channel `STABLE`, SHA-256 `23a8affe49e26addf19750811901b231af6276eecd0d62de6c665878a2610cb3`) on **Java 25**. Build 270 is the newest stable 26.3 build and includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 270's own commit is "Fix parts of legacy ping event results being ignored (#14528)". Minecraft 26.4 is preview-only: Paper's Fill API has no 26.4 version, and this repository does not migrate to it.
+This server runs **Paper 26.3 build 270** (published 2026-11-29, channel `STABLE`, SHA-256 `23a8affe49e26addf19750811901b231af6276eecd0d62de6c665878a2610cb3`) on **Java 25**. Build 270 was the newest stable 26.3 build on 2026-11-29 and includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 270's own commit is "Fix parts of legacy ping event results being ignored (#14528)". Minecraft 26.4 is preview-only: Paper's Fill API has no 26.4 version, and this repository does not migrate to it.
 
 Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/270` on 2026-11-29.
+
+## Do not install 26.3 builds 271 or 272
+
+Build 271 (`f03aa8b`) changed `PlayerKickEvent` `leaveMessage` null handling. That regressed the default disconnect leave message. Build 272 has the same regression. Build 273 (`f9a9898`) fixes it. The next bump from 270 is **273 or newer**.
+
+`server/.paper-version` and `docker/Dockerfile` (`MC_VERSION` / `PAPER_BUILD`) stay on 26.3 build 270 until that bump. `scripts/update-paper.sh` denies build ids 271 and 272 when it resolves Minecraft 26.3, so a request for the latest 26.3 stable build skips them. The deny list is 26.3-only: the same build numbers on another Minecraft version are unrelated.
 
 ## Upstream changes
 
@@ -45,7 +51,24 @@ The running pin is build 270. A first boot of build 237 rewrote three files in p
 - `server/config/paper-world-defaults.yml`: new chunk-unload, tree-snow, and command-block time-format keys, plus `unsupported-settings.ticking`.
 - `server/spigot.yml`: `config-version` 12 → 13, and a `seed-abandonedcamp` salt.
 
-Paper still tries to save these files on later startups. Compose mounts them read-only, which logs a save error and still reaches `Done`. The custom image copies them into a writable layer.
+Paper still tries to save these files on later startups. The live copies have to be writable. Current Compose bind-mounts the repo files read-only at `/mnt/config` and `prepare-data` copies them onto the volume. A read-only bind of the live path logs a save error and still reaches `Done`. The custom image copies `/opt/minecraft/defaults` into `/data` only when the target is missing. A 26.4 first boot merges those writable copies; see below.
+
+## Paper 26.4 config merge
+
+26.4 is still preview. When a build exists, boot it against a **copy** of `/data`. The first start merges and rewrites the seeded configs:
+
+- `bukkit.yml`
+- `spigot.yml`
+- `config/*` (`paper-global.yml`, `paper-world-defaults.yml`)
+
+The custom image keeps the repo copies under `/opt/minecraft/defaults`. `docker/entrypoint.sh` copies each file into `/data` only if that path is missing, and later boots leave the existing file for Paper to migrate. Compose does the same: the repo files are read-only at `/mnt/config`, and the live `bukkit.yml`, `spigot.yml`, and `config/*` on the `minecraft-data` volume are the writable copies. A read-only mount of those live paths makes the merge fail its save. Paper logs the error and can leave a half-written file. The 26.3 note above is that same save error; 26.4's first boot rewrites more of each file.
+
+After that boot of the copy, the proxy settings have to still be off:
+
+- `config/paper-global.yml`: `proxies.velocity.enabled` is `false`, and `proxies.proxy-protocol` is `false`
+- `spigot.yml`: `settings.bungeecord` is `false`
+
+`proxies.velocity.online-mode` and `proxies.bungee-cord.online-mode` are `true` in the seeded file. Those are the mode used if a proxy is enabled. `server.properties` `online-mode` stays `true`.
 
 ## Why there is no MockBukkit test for these cases
 
@@ -82,12 +105,20 @@ Packets after the acknowledgement use the new settings. The old immediate switch
 
 `network-compression-threshold=256` in `server.properties` means login compression is on. That is the setting the 26.4 acknowledgement change is meant to make safe. Leave it for 26.3.
 
+## Stop before the server is ready
+
+Minecraft 26.4 Pre-Release 1 rejects console commands while the server is starting. `docker/entrypoint.sh` turns SIGTERM into the console command `stop`: tini forwards the signal to the entrypoint, and Java is a child, so Docker does not kill the JVM immediately. On 26.3 that write is accepted during startup. On 26.4 the server drops it until it logs `Done (`. A dropped `stop` leaves Java running until Docker's stop timeout sends SIGKILL.
+
+The entrypoint watches `/data/logs/latest.log` for `Done (` (the same line Paper writes to stdout). SIGTERM before that line is stored, and `stop` is written once the line appears. SIGTERM after that line still writes `stop` immediately, which is the path used when a 26.3 server is already up. If the JVM is still alive afterward and the log has no shutdown line (`Stopping server`, `Saving players`, `Saving worlds`, or `All dimensions are saved`), `stop` is written once more. After a shutdown line is present, it is not written again, so a server that is already stopping does not receive a second `stop`.
+
+`tests/docker-stop-early.sh` runs in the Docker workflow. It starts the image and runs `docker stop` within a few seconds, before `Done (`, and passes when the container exits 0 inside the stop grace period. `tests/entrypoint-stop.sh` runs the same entrypoint with a fake JVM. Neither test is pointed at the live server.
+
 ## Manual checklist
 
 Live server only. Run against Paper 26.3 build 270 with the three first-party jars, then again with Geyser 2.12.1-b1280, Floodgate 2.2.5-b141, WorldEdit 7.4.6, and Multiverse-Core 5.8.2 if those are deployed.
 
 1. **Boot.** `./setup.sh` then `./scripts/start.sh` on Java 25. Log contains `Done` and `26.3-270`. No crash report. `Done` alone is not a pass: an older jar and a server still passing `-XX:+ZGenerational` both reach `Done`.
-   - **Stale jar.** Leave `.paper-version` at `26.3-270`, replace `paper.jar` with any other file, and run `./scripts/update-paper.sh`. It must refuse to stay on that file and download build 270. A script that prints "Already at latest version" here is still broken.
+   - **Stale jar.** Leave `.paper-version` at `26.3-270`, replace `paper.jar` with any other file, and run `./scripts/update-paper.sh`. It must refuse to stay on that file and download the newest 26.3 stable build other than 271 and 272 (273 or newer). A script that prints "Already at latest version" here is still broken.
    - **ZGC.** Stop the server, then `GC_TYPE=zgc ./scripts/start.sh`. The process command line includes `-XX:+UseZGC` and does not include `ZGenerational`. The log does not contain `Ignoring option ZGenerational`.
    - **Docker.** `docker compose up` from `docker/` with `VERSION=26.3` and `PAPER_BUILD=270`, and the health check goes green.
 2. **Direct fire, once.** Survival player, no resistance or fire protection, standing in fire until death. One death message. If a death-ban or parkour death counter is installed, it increments by one. An operator in creative, and a player with vanilla invulnerability, takes no damage.
@@ -102,3 +133,8 @@ Live server only. Run against Paper 26.3 build 270 with the three first-party ja
    - Online-mode (encryption) and, if you use it, offline-mode.
    - If Velocity is turned on: the same Java cases through the proxy, using a Velocity release that contains the 26.4 work (not 4.3.1).
    - Bedrock through Geyser on UDP 19132: join, disconnect, reconnect, with Floodgate on. Then, only if you run Geyser on the proxy, the same through Geyser-Velocity.
+   - **Config merge.** On a copy of `/data`, after the first 26.4 boot, `proxies.velocity.enabled` and `proxies.proxy-protocol` are still false and `settings.bungeecord` is still false.
+
+## Image check (not the live server)
+
+`tests/docker-stop-early.sh` starts the custom image and runs `docker stop` within a few seconds of startup, before `Done (`. The container must still log `Done (`, then a world save, and exit 0 inside the stop grace period. Exit 137 means the early `stop` was dropped and Docker killed the JVM.
