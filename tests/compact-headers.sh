@@ -207,6 +207,55 @@ write_fixture_run "$missing_work/baseline" 900000 950000 10.000 '*, *, *' '[00:0
 write_fixture_run "$missing_work/compact" 700000 720000 8.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
 expect_verdict "$missing_work" INCONCLUSIVE
 
+drop_soak_gc() {
+    local log="$1"
+    grep -v 'GC(1)' "$log" > "$log.tmp"
+    mv "$log.tmp" "$log"
+}
+
+# 2026-11-28 real run (#129): neither run collected after startup, so the
+# heap numbers were allocation since the startup GC and the harness said
+# REJECT on a +28% that meant nothing. No soak GC must be INCONCLUSIVE.
+nogc_work="$TMP/sum-nogc"
+mkdir -p "$nogc_work"
+write_run_env "$nogc_work"
+write_fixture_run "$nogc_work/baseline" 700000 720000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$nogc_work/compact" 900000 950000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+for side in baseline compact; do
+    drop_soak_gc "$nogc_work/$side/gc.log"
+done
+expect_verdict "$nogc_work" INCONCLUSIVE
+grep -q 'No GC ran during the soak in: baseline compact' "$nogc_work/summary.md" || fail "no-GC summary did not name both runs"
+
+# One run collected and the other did not: still not comparable.
+nogc1_work="$TMP/sum-nogc-one"
+mkdir -p "$nogc1_work"
+write_run_env "$nogc1_work"
+write_fixture_run "$nogc1_work/baseline" 900000 950000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$nogc1_work/compact" 700000 720000 8.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
+drop_soak_gc "$nogc1_work/compact/gc.log"
+expect_verdict "$nogc1_work" INCONCLUSIVE
+grep -q 'No GC ran during the soak in: compact' "$nogc1_work/summary.md" || fail "no-GC summary did not name the compact run"
+
+# Worse TPS is measured evidence and still rejects without soak GC.
+nogctps_work="$TMP/sum-nogc-tps"
+mkdir -p "$nogctps_work"
+write_run_env "$nogctps_work"
+write_fixture_run "$nogctps_work/baseline" 900000 950000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$nogctps_work/compact" 700000 720000 10.000 '19.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+for side in baseline compact; do
+    drop_soak_gc "$nogctps_work/$side/gc.log"
+done
+expect_verdict "$nogctps_work" REJECT
+
+# Missing TPS plus worse heap: the measured regression decides.
+mixed_work="$TMP/sum-mixed"
+mkdir -p "$mixed_work"
+write_run_env "$mixed_work"
+write_fixture_run "$mixed_work/baseline" 700000 720000 10.000 '*, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$mixed_work/compact" 900000 950000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+expect_verdict "$mixed_work" REJECT
+
 p99_work="$TMP/sum-p99"
 mkdir -p "$p99_work/baseline/logs" "$p99_work/compact/logs"
 write_run_env "$p99_work"
