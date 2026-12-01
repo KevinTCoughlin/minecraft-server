@@ -86,6 +86,8 @@ Exit status:
 Acceptance (also written into the summary):
   smaller heap after warmup and a lower soak high-water,
   GC pause max and p99 no worse, TPS no worse, MSPT no worse.
+  Both runs must collect at least once during the soak, or the heap and
+  pause figures are inconclusive.
   ACCEPT is evidence only. It does not turn the flag on.
 EOF
 }
@@ -621,36 +623,58 @@ cmd_summarize() {
     b_mspt=$(read_log_metric parse_mspt_1m "$baseline")
     c_mspt=$(read_log_metric parse_mspt_1m "$compact")
 
-    if [[ -z "$b_heap" || -z "$c_heap" || -z "$b_high" || -z "$c_high" ]]; then
-        verdict=INCONCLUSIVE
+    # Heap and pause figures only mean something if each run collected during
+    # the soak. With no collection, "heap used" is garbage allocated since the
+    # last startup GC, not live data, and an empty pause list compares 0 to 0.
+    local no_gc=""
+    [[ "$b_pause_n" -gt 0 ]] || no_gc="${no_gc}baseline "
+    [[ "$c_pause_n" -gt 0 ]] || no_gc="${no_gc}compact "
+
+    # Missing or unusable numbers make the run inconclusive. Worse numbers that
+    # were measured properly reject it, and that wins over inconclusive.
+    local rejected=0 inconclusive=0
+
+    if [[ -n "$no_gc" ]]; then
+        inconclusive=1
+        reasons="${reasons}No GC ran during the soak in: ${no_gc% }. Heap and pause figures are not comparable (heap used is allocation since the last startup collection, not live data). Use a longer --soak, a smaller --max-ram, or a busier world."$'\n'
+    elif [[ -z "$b_heap" || -z "$c_heap" || -z "$b_high" || -z "$c_high" ]]; then
+        inconclusive=1
         reasons="${reasons}Heap samples are missing (jcmd GC.heap_info or jstat -gc)."$'\n'
     elif ! float_lt "$c_heap" "$b_heap" || ! float_lt "$c_high" "$b_high"; then
-        verdict=REJECT
+        rejected=1
         reasons="${reasons}Heap is not smaller on both the post-warmup sample and the soak high-water."$'\n'
     fi
 
-    if [[ -z "$b_pause_max" || -z "$c_pause_max" || -z "$b_p99" || -z "$c_p99" ]]; then
-        verdict=INCONCLUSIVE
+    if [[ -n "$no_gc" ]]; then
+        : # reported above
+    elif [[ -z "$b_pause_max" || -z "$c_pause_max" || -z "$b_p99" || -z "$c_p99" ]]; then
+        inconclusive=1
         reasons="${reasons}GC pause stats are missing."$'\n'
     elif ! float_le_tol "$c_pause_max" "$b_pause_max" 0 || ! float_le_tol "$c_p99" "$b_p99" 0; then
-        verdict=REJECT
+        rejected=1
         reasons="${reasons}GC pauses are worse (max or p99)."$'\n'
     fi
 
     if [[ -z "$b_tps" || -z "$c_tps" ]]; then
-        verdict=INCONCLUSIVE
+        inconclusive=1
         reasons="${reasons}Paper 1m TPS is missing. The server must be up long enough for /tps to print a number, not *."$'\n'
     elif ! float_ge_tol "$c_tps" "$b_tps" 0.05; then
-        verdict=REJECT
+        rejected=1
         reasons="${reasons}TPS is worse."$'\n'
     fi
 
     if [[ -z "$b_mspt" || -z "$c_mspt" ]]; then
-        verdict=INCONCLUSIVE
+        inconclusive=1
         reasons="${reasons}Paper 1m MSPT is missing from /mspt."$'\n'
     elif ! float_le_tol "$c_mspt" "$b_mspt" 0.05; then
-        verdict=REJECT
+        rejected=1
         reasons="${reasons}MSPT is worse. TPS can stay at 20 while ticks get slower, so MSPT is part of the TPS check."$'\n'
+    fi
+
+    if [[ "$rejected" -eq 1 ]]; then
+        verdict=REJECT
+    elif [[ "$inconclusive" -eq 1 ]]; then
+        verdict=INCONCLUSIVE
     fi
 
     if [[ "$verdict" == "ACCEPT" && -n "$b_high" && -n "$c_high" ]]; then
@@ -727,7 +751,7 @@ cmd_summarize() {
         echo
         echo "Verdict: ${verdict}"
         echo
-        echo "Enable the flag in scripts/jvm-opts.sh and in the Compose JVM_XX_OPTS only if the copy shows a smaller heap and pauses and TPS are no worse. MSPT is included because TPS is capped at 20. Equal pauses, TPS, and MSPT count as no worse. A missing number is inconclusive. This run does not change the default; the flag stays off unless COMPACT_OBJECT_HEADERS is set."
+        echo "Enable the flag in scripts/jvm-opts.sh and in the Compose JVM_XX_OPTS only if the copy shows a smaller heap and pauses and TPS are no worse. MSPT is included because TPS is capped at 20. Equal pauses, TPS, and MSPT count as no worse. A missing number is inconclusive, and so is a run with no GC during the soak. This run does not change the default; the flag stays off unless COMPACT_OBJECT_HEADERS is set."
         echo
         if [[ -n "$reasons" ]]; then
             echo "Notes:"
@@ -739,7 +763,7 @@ cmd_summarize() {
         elif [[ "$verdict" == "REJECT" ]]; then
             echo "Leave the flag out. Record this summary on the measurement issue."
         else
-            echo "Do not enable the flag. Capture the missing metric and run the comparison again."
+            echo "Do not enable the flag. Capture the missing metric, or rerun so both runs collect during the soak, and compare again."
         fi
     } > "$output"
 

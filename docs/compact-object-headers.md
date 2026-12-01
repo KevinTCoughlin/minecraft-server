@@ -98,6 +98,8 @@ After warmup the harness samples the heap with `jcmd <pid> GC.heap_info` (fallin
 
 Pauses before the warmup mark are ignored, so startup GC does not decide the comparison. The 1 minute TPS figure is the one that counts. A `*` from Paper means that window is not full yet, and the verdict is inconclusive.
 
+Each run must also collect at least once during the soak. If either run has no GC after the warmup mark, the heap figures are garbage allocated since the startup collection rather than live data, and the pause comparison is 0 against 0, so the verdict is `INCONCLUSIVE` and `summary.md` names the run. The first real run on 2026-11-28 hit this: a 6.6 MB world under a 4G heap never filled the young generation in 180 s. Lengthen `--soak`, lower `--max-ram`, or use a world with players or loaded chunks.
+
 ## Acceptance
 
 Enable the flag in `scripts/jvm-opts.sh` and in the Compose `JVM_XX_OPTS` only if the copy shows a **smaller heap** and **pauses and TPS are no worse**.
@@ -109,7 +111,7 @@ The harness applies that rule as:
 - **TPS.** Paper's 1 minute TPS is greater than or equal to the baseline, with a 0.05 tolerance so a value Paper prints as one decimal place is not a false failure.
 - **MSPT.** The 1 minute average from Paper's `/mspt` is less than or equal to the baseline, with the same 0.05 ms tolerance. TPS is capped at 20, so a slower tick can hide behind a perfect TPS number. MSPT is part of "TPS no worse".
 
-`ACCEPT` means those gates passed. It does **not** change the default. Record `summary.md` on issue 129, repeat the run once if the high-water drop is under 1% (the summary says so), and turn the default on only in a follow-up that keeps the measured numbers. `REJECT` means leave the flag out and record the numbers on the issue. `INCONCLUSIVE` means a heap sample, a pause log, TPS, or MSPT was missing; fix that and run again before enabling anything.
+`ACCEPT` means those gates passed. It does **not** change the default. Record `summary.md` on issue 129, repeat the run once if the high-water drop is under 1% (the summary says so), and turn the default on only in a follow-up that keeps the measured numbers. `REJECT` means leave the flag out and record the numbers on the issue. `INCONCLUSIVE` means a heap sample, a pause log, TPS, or MSPT was missing, or a run did not collect during the soak; fix that and run again before enabling anything. A measured regression (bigger heap, worse pauses, TPS, or MSPT) is `REJECT` even when another number is missing.
 
 One pair of idle soaks is noisy. A clear heap drop with flat TPS and MSPT is the result worth keeping. A few milliseconds of pause jitter either way is a reason to run it again, not a reason to flip the default from a single sample.
 
