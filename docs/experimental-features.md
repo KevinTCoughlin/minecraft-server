@@ -75,9 +75,11 @@ For a before-and-after check of heap use, pauses, and TPS on a copy of a real wo
 
 **Note**: The `-Dusing.aikars.flags` and `-Daikars.new.flags` properties are marker flags that identify the server as using Aikar's optimized configuration. They don't affect runtime behavior but may be used by plugins and monitoring tools for detection and troubleshooting.
 
-### Compact object headers (off unless opted in)
+### Not enabled: compact object headers
 
-JDK 25 can shrink object headers with `-XX:+UseCompactObjectHeaders` (Project Lilliput). `scripts/jvm-opts.sh` leaves the flag off unless `COMPACT_OBJECT_HEADERS` is `true` (`1`, `yes`, and `on` do the same). The Compose `JVM_XX_OPTS` block does not set it. The flag is outside Aikar's set, and on a Minecraft heap it can change memory use and pause times. The G1 set already passes `-XX:+UnlockExperimentalVMOptions`, which this flag also requires. The ZGC set does not, so the opt-in adds that unlock only when the flag is requested.
+`-XX:+UseCompactObjectHeaders` is an optional JDK 25 experiment (Project Lilliput). It stays **off** in `scripts/jvm-opts.sh`, the custom image (`docker/Dockerfile`), and `docker/docker-compose.yml` until a measurement on a **copy** of a real world shows a smaller heap with pauses and TPS no worse.
+
+`scripts/jvm-opts.sh` does not pass the flag unless `COMPACT_OBJECT_HEADERS` is `true` (`1`, `yes`, and `on` do the same). The custom image does not set that variable, so a normal image start leaves the flag off. The Compose `JVM_XX_OPTS` block does not include the flag and does not read `COMPACT_OBJECT_HEADERS`. The flag is outside Aikar's set, and on a Minecraft heap it can change memory use and pause times. The G1 set already passes `-XX:+UnlockExperimentalVMOptions`, which this flag also requires. The ZGC set does not, so the opt-in adds that unlock only when the flag is requested.
 
 Measure a **copy** of a real world before using the opt-in on a server anyone plays:
 

@@ -125,7 +125,7 @@ This server uses optimized JVM flags including experimental features for maximum
 
 **📖 See [Experimental Features Guide](docs/experimental-features.md) for complete details, configuration options, and troubleshooting.**
 
-`-XX:+UseCompactObjectHeaders` stays off unless `COMPACT_OBJECT_HEADERS=true`. Compare it on a copy of a real world with [the measurement harness](docs/compact-object-headers.md) before turning that opt-in on for a server anyone plays.
+`-XX:+UseCompactObjectHeaders` is an optional JDK 25 experiment. It stays off in `scripts/jvm-opts.sh`, the custom image, and `docker/docker-compose.yml` until it has been measured on a copy of a real world. `COMPACT_OBJECT_HEADERS=true` is only the host and custom-image opt-in. Compare it with [the measurement harness](docs/compact-object-headers.md) before using that opt-in on a server anyone plays.
 
 ### Minecraft Experimental Features
 

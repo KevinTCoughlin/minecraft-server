@@ -91,6 +91,9 @@ RUN set -e && \
 
 # MEMORY is the simple knob (2G, 4G, auto, 75%). Unset is auto: a memory
 # limit uses MAX_RAM_PERCENTAGE, and no limit uses a safe default heap.
+# -XX:+UseCompactObjectHeaders stays off. jvm-opts.sh adds that flag only
+# when COMPACT_OBJECT_HEADERS is set, and this image does not set it. Leave
+# the flag off until it has been measured on a copy of a real world.
 ENV TZ=UTC \
     GC_TYPE=g1gc \
     MEMORY_MODE=container \

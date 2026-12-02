@@ -70,6 +70,7 @@ The custom Dockerfile:
 2. **Multi-stage build** - Smaller final image
 3. **Security hardened** - Non-root user, read-only root, dropped capabilities, digest-pinned base image
 4. **Eclipse Temurin** - Uses Eclipse Foundation's OpenJDK
+5. **JVM flags** - Aikar's G1 set from `scripts/jvm-opts.sh`. `-XX:+UseCompactObjectHeaders` stays off: the image does not set `COMPACT_OBJECT_HEADERS`. See [Not enabled: compact object headers](../docs/experimental-features.md#not-enabled-compact-object-headers).
 
 Build arguments:
 

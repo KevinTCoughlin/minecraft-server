@@ -31,12 +31,16 @@
 # Every mode exits on the first OutOfMemoryError and writes a heap dump under
 # HEAP_DUMP_PATH, which must be a directory on a mounted volume in containers.
 #
-# -XX:+UseCompactObjectHeaders is off unless COMPACT_OBJECT_HEADERS is true
+# -XX:+UseCompactObjectHeaders is an optional JDK 25 experiment. It stays off
+# in this script, the custom image (docker/Dockerfile does not set
+# COMPACT_OBJECT_HEADERS), and docker/docker-compose.yml (JVM_XX_OPTS omits
+# the flag) until a measurement on a copy of a real world shows a smaller
+# heap with pauses and TPS no worse.
+# This script appends the flag only when COMPACT_OBJECT_HEADERS is true
 # (also: 1, yes, on). On JDK 25 it is still experimental, so the opt-in also
 # passes UnlockExperimentalVMOptions when the selected GC set does not already
-# (G1 already does; ZGC does not). It is not part of Aikar's flags. Leave it
-# off until scripts/measure-compact-headers.sh shows a smaller heap with
-# pauses and TPS no worse, on a copy of a real world. See
+# (G1 already does; ZGC does not). It is not part of Aikar's flags. Leave the
+# default off. See docs/experimental-features.md and
 # docs/compact-object-headers.md.
 
 set -euo pipefail
