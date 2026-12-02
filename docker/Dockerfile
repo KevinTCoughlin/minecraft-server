@@ -16,8 +16,9 @@ RUN apk add --no-cache \
 WORKDIR /download
 
 # Download Paper directly with error handling
-# Pin the newest Paper 26.3 build that contains the audited 228/229/233 fixes.
-# Build 270 (2026-11-29) is that build. Override PAPER_BUILD only to move forward.
+# Pin the newest audited Paper 26.3 build. Build 270 (2026-11-29) is that
+# build. Do not bump to 271 or 272: 271 (f03aa8b) regressed default disconnect
+# leave messages and 273 (f9a9898) fixes it. See docs/paper-26.4-prep.md.
 ARG MC_VERSION=26.3
 ARG PAPER_BUILD=270
 RUN set -e && \
@@ -69,14 +70,23 @@ RUN addgroup -g 1000 -S minecraft && \
 # Runtime utilities. curl and jq are only needed to download Paper.
 # `apk upgrade` pulls Alpine security fixes the Temurin base image has not
 # picked up yet (e.g. libexpat 2.10.0-r0 for CVE-2026-113351/117610/118370).
-# busybox-extras provides nc for the healthcheck. tini forwards SIGTERM to
-# the entrypoint, which turns it into the console "stop" command.
-RUN apk upgrade --no-cache && \
+# The GitHub Actions cache keeps this layer until the instruction changes.
+# CVE-2026-124709 is openssl 3.5.9-r1 (QUIC stream state is never freed);
+# 3.5.9-r2 fixes it. busybox-extras provides nc for the healthcheck. tini
+# forwards SIGTERM to the entrypoint, which turns it into the console "stop".
+RUN set -e && \
+    apk upgrade --no-cache && \
     apk add --no-cache \
     bash \
     tzdata \
     tini \
     busybox-extras && \
+    libssl="$(apk list -I libssl3)" && \
+    case "$libssl" in \
+        *libssl3-3.5.9-r0[[:space:]]*|*libssl3-3.5.9-r1[[:space:]]*) \
+            echo "libssl3 is still vulnerable to CVE-2026-124709: ${libssl}" >&2; \
+            exit 1 ;; \
+    esac && \
     rm -rf /var/cache/apk/*
 
 # MEMORY is the simple knob (2G, 4G, auto, 75%). Unset is auto: a memory

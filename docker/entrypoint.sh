@@ -3,6 +3,11 @@
 # console "stop" command so the world is saved. Docker's stop grace period is
 # the outer bound; this process must be the one that receives SIGTERM (tini
 # forwards it here, and Java is a child so it is not killed immediately).
+#
+# Minecraft 26.4 rejects console commands until the server logs "Done (".
+# A SIGTERM before that line is remembered and "stop" is written once the
+# line is in the log. A SIGTERM after "Done (" still writes "stop" immediately.
+# A second "stop" is written only when the first one did not start shutdown.
 
 set -euo pipefail
 
@@ -11,10 +16,25 @@ if [[ $# -gt 0 ]]; then
     exit 1
 fi
 
-DATA_DIR=/data
-DEFAULTS_DIR=/opt/minecraft/defaults
-PLUGINS_DIR=/opt/minecraft/plugins
+# Image paths. MC_ENTRY_DATA_DIR and MC_ENTRY_HOME are for the fake-JVM test;
+# the container does not set them.
+DATA_DIR="${MC_ENTRY_DATA_DIR:-/data}"
+MC_HOME="${MC_ENTRY_HOME:-/opt/minecraft}"
+DEFAULTS_DIR="$MC_HOME/defaults"
+PLUGINS_DIR="$MC_HOME/plugins"
 FIFO=/tmp/minecraft-console
+# /tmp is the writable tmpfs. The trap and the readiness watcher share these
+# because a background watcher cannot see later assignments in this shell.
+READY_FLAG=/tmp/minecraft-server-ready
+STOP_FLAG=/tmp/minecraft-stop-requested
+STOP_LOCK=/tmp/minecraft-stop-once
+# Seconds to wait after "stop" before deciding the server ignored it.
+# MC_STOP_RETRY_SECONDS is for tests.
+STOP_RETRY_SECONDS="${MC_STOP_RETRY_SECONDS:-2}"
+if [[ ! "$STOP_RETRY_SECONDS" =~ ^[0-9]+$ ]]; then
+    echo "MC_STOP_RETRY_SECONDS must be a non-negative integer" >&2
+    exit 1
+fi
 
 if [[ ! -w /tmp ]]; then
     echo "/tmp is not writable. With a read-only root filesystem, mount a tmpfs on /tmp." >&2
@@ -77,7 +97,7 @@ export GC_TYPE="${GC_TYPE:-g1gc}"
 # With no limit it picks a safe default, prints a banner on stderr, and still
 # starts. Bad MEMORY values fail here instead of launching Java.
 flags_file=$(mktemp)
-if ! /opt/minecraft/jvm-opts.sh >"$flags_file"; then
+if ! "$MC_HOME/jvm-opts.sh" >"$flags_file"; then
     rm -f "$flags_file"
     exit 1
 fi
@@ -113,6 +133,10 @@ HOLDER_PID=$!
 
 JAVA_PID=""
 STOP_REQUESTED=0
+WATCHER_PID=""
+
+# A restarted entrypoint in the same mount must not inherit a previous stop.
+rm -rf "$READY_FLAG" "$STOP_FLAG" "$STOP_LOCK" "${STOP_LOCK}.retry"
 
 cleanup_holder() {
     if [[ -n "${HOLDER_PID}" ]]; then
@@ -122,32 +146,116 @@ cleanup_holder() {
     fi
 }
 
+# Paper writes this line to logs/latest.log and to stdout:
+#   Done (3.142s)! For help, type "help"
+# The log is the copy this process can read without taking Java's stdout.
+# Console commands are accepted once that line exists.
+server_is_ready() {
+    if [[ -f "$READY_FLAG" ]]; then
+        return 0
+    fi
+    local log_file="$DATA_DIR/logs/latest.log"
+    if [[ -f "$log_file" ]] && grep -q -F 'Done (' "$log_file" 2>/dev/null; then
+        touch "$READY_FLAG"
+        return 0
+    fi
+    return 1
+}
+
+# True once the server has logged that it is shutting down. A second "stop"
+# after this can error, so callers must not write one.
+shutdown_logged() {
+    local log_file="$DATA_DIR/logs/latest.log"
+    [[ -f "$log_file" ]] && grep -q -E 'Stopping server|Saving players|Saving worlds|All dimensions are saved' "$log_file" 2>/dev/null
+}
+
+# One "stop". mkdir is atomic across the trap and the watcher.
+send_stop_once() {
+    if mkdir "$STOP_LOCK" 2>/dev/null; then
+        date +%s >"$STOP_LOCK/at" || true
+        # "stop" runs the normal server shutdown, which saves the world.
+        printf 'stop\n' >"$FIFO" || true
+        return 0
+    fi
+    return 1
+}
+
 # Invoked from the SIGTERM/SIGINT trap. Shellcheck does not see that use.
 # shellcheck disable=SC2317,SC2329
 request_stop() {
     STOP_REQUESTED=1
-    if [[ -n "$JAVA_PID" ]] && kill -0 "$JAVA_PID" 2>/dev/null; then
-        # "stop" runs the normal server shutdown, which saves the world.
-        printf 'stop\n' > "$FIFO" || true
+    touch "$STOP_FLAG" || true
+    # Before "Done (", remember the signal. 26.4 drops a console command
+    # written during startup, and the watcher sends it when the server is ready.
+    if server_is_ready; then
+        send_stop_once || true
     fi
 }
+
+# The first "stop" can still race the console opening on the "Done (" line.
+# Write it once more if the JVM is alive and has not started shutdown.
+maybe_retry_stop() {
+    [[ -d "$STOP_LOCK" ]] || return 0
+    [[ -d "${STOP_LOCK}.retry" ]] && return 0
+    if shutdown_logged; then
+        mkdir "${STOP_LOCK}.retry" 2>/dev/null || true
+        return 0
+    fi
+    [[ -f "$STOP_LOCK/at" ]] || return 0
+    local sent_at now
+    sent_at=$(<"$STOP_LOCK/at")
+    now=$(date +%s)
+    if [[ $((now - sent_at)) -lt $STOP_RETRY_SECONDS ]]; then
+        return 0
+    fi
+    if [[ -z "$JAVA_PID" ]] || ! kill -0 "$JAVA_PID" 2>/dev/null; then
+        return 0
+    fi
+    if mkdir "${STOP_LOCK}.retry" 2>/dev/null; then
+        printf 'stop\n' >"$FIFO" || true
+    fi
+}
+
+# Runs until Java exits. Delivers a stop that arrived during boot, then
+# retries once if that command was ignored.
+watch_until_ready() {
+    while true; do
+        if [[ -n "$JAVA_PID" ]] && ! kill -0 "$JAVA_PID" 2>/dev/null; then
+            return 0
+        fi
+        if server_is_ready && [[ -f "$STOP_FLAG" ]]; then
+            send_stop_once || true
+        fi
+        maybe_retry_stop || true
+        # Idle servers do not need a tight poll. The trap writes "stop"
+        # itself once the server is ready. The short poll is for boot and
+        # for the single retry.
+        if [[ -f "$READY_FLAG" && ! -f "$STOP_FLAG" ]]; then
+            sleep 1
+        else
+            sleep 0.2
+        fi
+    done
+}
+
 trap request_stop TERM INT
 
-java "${flags[@]}" -jar /opt/minecraft/paper.jar --nogui < "$FIFO" &
+java "${flags[@]}" -jar "$MC_HOME/paper.jar" --nogui <"$FIFO" &
 JAVA_PID=$!
 
-# SIGTERM can arrive while stdin is being opened, before JAVA_PID is set.
-if [[ "$STOP_REQUESTED" -eq 1 ]]; then
-    printf 'stop\n' > "$FIFO" || true
-fi
+# SIGTERM before this point is stored in STOP_FLAG. Do not write "stop"
+# here: 26.4 would drop it. The watcher writes it after "Done (".
+watch_until_ready &
+WATCHER_PID=$!
 
 set +e
 wait "$JAVA_PID"
 status=$?
 set -e
 
-# SIGTERM interrupts wait while Java is still saving. Keep waiting so a clean
-# exit is what Docker observes inside the stop grace period.
+# SIGTERM interrupts wait while Java is still saving, or while it is still
+# starting and "stop" has not been sent yet. Keep waiting so a clean exit
+# is what Docker observes inside the stop grace period.
 if [[ "$STOP_REQUESTED" -eq 1 ]] && kill -0 "$JAVA_PID" 2>/dev/null; then
     set +e
     wait "$JAVA_PID"
@@ -155,5 +263,10 @@ if [[ "$STOP_REQUESTED" -eq 1 ]] && kill -0 "$JAVA_PID" 2>/dev/null; then
     set -e
 fi
 
+if [[ -n "$WATCHER_PID" ]]; then
+    kill "$WATCHER_PID" 2>/dev/null || true
+    wait "$WATCHER_PID" 2>/dev/null || true
+    WATCHER_PID=""
+fi
 cleanup_holder
 exit "$status"

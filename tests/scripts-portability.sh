@@ -46,6 +46,52 @@ if grep -Eq 'mapfile|find .*(-printf|-maxdepth|-mindepth)|sort -V' \
 fi
 
 grep -q 'command -v shasum' "$ROOT_DIR/scripts/update-paper.sh"
+
+# 26.3 builds 271 and 272 regressed default disconnect leave messages.
+# The selector must skip them and still accept 273 or newer. Other
+# Minecraft versions do not use this deny list.
+if ! command -v jq >/dev/null 2>&1; then
+    echo "jq is required to test Paper build selection" >&2
+    exit 1
+fi
+(
+    UPDATE_PAPER_SOURCE_ONLY=1
+    # shellcheck disable=SC1091
+    source "$ROOT_DIR/scripts/update-paper.sh"
+    denied=$(printf '%s\n' "${DENIED_PAPER_26_3_BUILDS[@]}" | jq -sc '.')
+    [[ "$denied" == "$(jq -nc '[271,272]')" ]]
+
+    stable_builds='[
+        {"id":270,"channel":"STABLE","downloads":{"server:default":{"url":"a"}}},
+        {"id":271,"channel":"STABLE","downloads":{"server:default":{"url":"b"}}},
+        {"id":272,"channel":"STABLE","downloads":{"server:default":{"url":"c"}}},
+        {"id":273,"channel":"STABLE","downloads":{"server:default":{"url":"d"}}},
+        {"id":274,"channel":"STABLE","downloads":{"server:default":{"url":"e"}}}
+    ]'
+    got=$(select_paper_build "$denied" <<< "$stable_builds" | jq -r '.id')
+    [[ "$got" == "274" ]]
+
+    capped='[
+        {"id":270,"channel":"STABLE","downloads":{"server:default":{"url":"a"}}},
+        {"id":271,"channel":"STABLE","downloads":{"server:default":{"url":"b"}}},
+        {"id":272,"channel":"STABLE","downloads":{"server:default":{"url":"c"}}}
+    ]'
+    got=$(select_paper_build "$denied" <<< "$capped" | jq -r '.id')
+    [[ "$got" == "270" ]]
+
+    # No stable build: still refuse 271 and take the newer allowed build.
+    unstable='[
+        {"id":271,"channel":"ALPHA","downloads":{"server:default":{"url":"b"}}},
+        {"id":273,"channel":"ALPHA","downloads":{"server:default":{"url":"d"}}}
+    ]'
+    got=$(select_paper_build "$denied" <<< "$unstable" | jq -r '.id')
+    [[ "$got" == "273" ]]
+
+    # An empty deny list is what non-26.3 versions pass in.
+    got=$(select_paper_build '[]' <<< "$capped" | jq -r '.id')
+    [[ "$got" == "272" ]]
+)
+
 "$ROOT_DIR/tests/jvm-opts.sh"
 "$ROOT_DIR/tests/compact-headers.sh"
 echo "Script portability checks passed"
