@@ -16,7 +16,7 @@ COMPACT_OBJECT_HEADERS=true ./scripts/start.sh
 
 G1 already passes `-XX:+UnlockExperimentalVMOptions`. ZGC does not, so the opt-in adds that unlock only for ZGC, immediately before the compact-header flag. JDK 25 still treats the flag as experimental.
 
-`docker/docker-compose.yml` does not read `COMPACT_OBJECT_HEADERS`. Its `JVM_XX_OPTS` list leaves the flag out. The custom image uses `scripts/jvm-opts.sh`, so the same environment variable is the opt-in there too.
+`docker/docker-compose.yml` does not read `COMPACT_OBJECT_HEADERS`. Its `JVM_XX_OPTS` list leaves the flag out. The custom image (`docker/Dockerfile`) copies `scripts/jvm-opts.sh` and does not set `COMPACT_OBJECT_HEADERS`, so a normal image start leaves the flag off too. Setting the variable is an opt-in on the host or in that image, and it is not the default in either place.
 
 ## How to run it on the host
 
