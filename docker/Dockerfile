@@ -16,11 +16,11 @@ RUN apk add --no-cache \
 WORKDIR /download
 
 # Download Paper directly with error handling
-# Pin the newest audited Paper 26.3 build. Build 270 (2026-11-29) is that
-# build. Do not bump to 271 or 272: 271 (f03aa8b) regressed default disconnect
+# Pin the newest audited Paper 26.3 build. Build 273 (2026-12-01) is that
+# build. Do not select 271 or 272: 271 (f03aa8b) regressed default disconnect
 # leave messages and 273 (f9a9898) fixes it. See docs/paper-26.4-prep.md.
 ARG MC_VERSION=26.3
-ARG PAPER_BUILD=270
+ARG PAPER_BUILD=273
 RUN set -e && \
     API_URL="https://fill.papermc.io/v3" && \
     API_ORIGIN="https://fill.papermc.io" && \
