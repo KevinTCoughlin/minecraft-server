@@ -1,0 +1,5 @@
+// Installed by ops/bootstrap-host.sh.
+// Unattended-upgrades must not reboot this host. Debian's packaged default
+// is already false; this drop-in keeps a later edit of 50unattended-upgrades
+// from turning reboots on. An operator reboots when players are gone.
+Unattended-Upgrade::Automatic-Reboot "false";
