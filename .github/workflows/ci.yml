@@ -38,6 +38,9 @@ jobs:
       - name: Test management scripts
         run: tests/scripts-portability.sh
 
+      - name: Test host bootstrap
+        run: tests/bootstrap-host.sh
+
       - name: Test entrypoint stop before ready
         if: runner.os == 'Linux'
         run: tests/entrypoint-stop.sh
@@ -81,8 +84,8 @@ jobs:
 
       - name: Validate shell scripts
         run: |
-          bash -n setup.sh scripts/*.sh docker/entrypoint.sh
-          shellcheck setup.sh scripts/*.sh tests/*.sh docker/entrypoint.sh
+          bash -n setup.sh scripts/*.sh ops/*.sh docker/entrypoint.sh
+          shellcheck setup.sh scripts/*.sh ops/*.sh tests/*.sh docker/entrypoint.sh
 
       - name: Publish test report
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1

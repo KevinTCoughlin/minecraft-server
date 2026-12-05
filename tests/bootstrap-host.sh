@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Lightweight checks for ops/bootstrap-host.sh: shell syntax, a dry run,
+# and the rendered firewall. Nothing here talks to a host or changes /etc.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BOOTSTRAP="${ROOT_DIR}/ops/bootstrap-host.sh"
+WORK_DIR=""
+
+cleanup() {
+    if [[ -n "$WORK_DIR" ]]; then
+        rm -rf "$WORK_DIR"
+    fi
+}
+trap cleanup EXIT
+
+fail() {
+    echo "bootstrap-host: $*" >&2
+    exit 1
+}
+
+assert_grep() {
+    local file="$1" pattern="$2"
+    if ! grep -E -q "$pattern" "$file"; then
+        fail "missing /${pattern}/ in ${file#"$ROOT_DIR"/}"
+    fi
+}
+
+assert_not_grep() {
+    local file="$1" pattern="$2"
+    if grep -E -q "$pattern" "$file"; then
+        fail "unexpected /${pattern}/ in ${file#"$ROOT_DIR"/}"
+    fi
+}
+
+bash -n "$BOOTSTRAP"
+bash -n "${ROOT_DIR}/tests/bootstrap-host.sh"
+
+if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck -s bash "$BOOTSTRAP" "${ROOT_DIR}/tests/bootstrap-host.sh"
+fi
+
+"$BOOTSTRAP" --help >/dev/null
+
+if "$BOOTSTRAP" --not-a-flag >/dev/null 2>&1; then
+    fail "unknown option should fail"
+fi
+
+if "$BOOTSTRAP" >/dev/null 2>&1; then
+    fail "a real run without root should fail"
+fi
+err="$(mktemp)"
+if "$BOOTSTRAP" 2>"$err"; then
+    rm -f "$err"
+    fail "a real run without root should fail"
+fi
+if ! grep -q 'root' "$err"; then
+    rm -f "$err"
+    fail "non-root failure did not mention root"
+fi
+rm -f "$err"
+
+if MC_SSH_PORT=0 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "SSH port 0 should fail"
+fi
+if MC_FW_REVERT_AFTER=1s "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "a 1s revert window should fail"
+fi
+if MC_FW_REVERT_AFTER=soon "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "a bad revert span should fail"
+fi
+
+plan="$(MC_SSH_PORT=2222 MC_JAVA_PORT=25566 MC_BEDROCK_PORT=19133 "$BOOTSTRAP" --dry-run)"
+for phrase in \
+    "Dry run: nothing was changed" \
+    "nftables fail2ban unattended-upgrades" \
+    "Automatic-Reboot false" \
+    "no automatic reboot" \
+    "bantime.increment" \
+    "maxretry 5" \
+    "Login methods unchanged" \
+    "90-hardening.conf" \
+    "policy drop" \
+    "No flush ruleset" \
+    "fw-revert" \
+    "systemd-run --unit=fw-revert --on-active=5min" \
+    "2222/tcp" \
+    "25566/tcp" \
+    "19133/udp" \
+    "19133/tcp" \
+    "Does not install Podman" \
+    "RCON passwords"
+do
+    if ! grep -F -q -- "$phrase" <<<"$plan"; then
+        fail "dry-run plan missing: ${phrase}"
+    fi
+done
+
+# Config files stay free of login-method settings and secrets.
+for file in \
+    "${ROOT_DIR}/ops/ssh/50-hardening.conf" \
+    "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" \
+    "${ROOT_DIR}/ops/fail2ban/51-sshd.conf" \
+    "${ROOT_DIR}/ops/firewall/nftables.conf" \
+    "${ROOT_DIR}/ops/sysctl/90-hardening.conf"
+do
+    assert_not_grep "$file" '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication)[[:space:]]'
+done
+
+if grep -R -n -E 'RCON_PASSWORD|142\.11\.231\.78|BEGIN OPENSSH PRIVATE' "${ROOT_DIR}/ops"; then
+    fail "ops tree contains a secret or the live host address"
+fi
+
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^X11Forwarding no$'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^LoginGraceTime 30$'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^MaxAuthTries 4$'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^MaxStartups 10:30:60$'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^ClientAliveInterval 300$'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^ClientAliveCountMax 2$'
+
+assert_grep "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" '^bantime = 1h$'
+assert_grep "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" '^findtime = 10m$'
+assert_grep "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" '^bantime\.increment = true$'
+assert_grep "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" '^bantime\.maxtime = 1w$'
+assert_grep "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" '^maxretry = 5$'
+
+assert_grep "${ROOT_DIR}/ops/fail2ban/51-sshd.conf" '^banaction = nftables$'
+assert_grep "${ROOT_DIR}/ops/fail2ban/51-sshd.conf" '^backend = systemd$'
+if ! grep -F -x -q 'journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd' "${ROOT_DIR}/ops/fail2ban/51-sshd.conf"; then
+    fail "51-sshd.conf is missing the ssh.service journalmatch"
+fi
+assert_grep "${ROOT_DIR}/ops/fail2ban/51-sshd.conf" '^enabled = true$'
+
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.ipv4\.conf\.all\.send_redirects = 0$'
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.ipv4\.conf\.all\.accept_redirects = 0$'
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.ipv6\.conf\.all\.accept_redirects = 0$'
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.ipv4\.tcp_syncookies = 1$'
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^kernel\.yama\.ptrace_scope = 1$'
+assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.core\.bpf_jit_harden = 2$'
+
+assert_grep "${ROOT_DIR}/ops/apt/20auto-upgrades" '^APT::Periodic::Update-Package-Lists "1";$'
+assert_grep "${ROOT_DIR}/ops/apt/20auto-upgrades" '^APT::Periodic::Unattended-Upgrade "1";$'
+assert_grep "${ROOT_DIR}/ops/apt/52unattended-upgrades-local" '^Unattended-Upgrade::Automatic-Reboot "false";$'
+
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" 'policy drop;'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^delete table inet filter$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 22 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 25565 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*udp dport 19132 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 19132 accept$'
+assert_not_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*flush[[:space:]]+ruleset'
+
+# The script must not restart nftables.service: ExecStop flushes every table.
+assert_not_grep "$BOOTSTRAP" 'systemctl (restart|stop) nftables'
+
+WORK_DIR="$(mktemp -d)"
+(
+    # shellcheck disable=SC1090
+    source "$BOOTSTRAP"
+    render_nftables "${WORK_DIR}/default.nft" 22 25565 19132
+    render_nftables "${WORK_DIR}/custom.nft" 2222 25566 19133
+    printf 'banaction = nftables\nbanaction_allports = nftables[type=allports]\nbackend = systemd\njournalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd\nenabled = true\n' > "${WORK_DIR}/defaults-ok.conf"
+    printf 'enabled = true\n' > "${WORK_DIR}/defaults-bad.conf"
+    fail2ban_defaults_ok "${WORK_DIR}/defaults-ok.conf"
+    if fail2ban_defaults_ok "${WORK_DIR}/defaults-bad.conf"; then
+        echo "incomplete fail2ban defaults were accepted" >&2
+        exit 1
+    fi
+    if fail2ban_defaults_ok "${WORK_DIR}/missing.conf"; then
+        echo "missing fail2ban defaults were accepted" >&2
+        exit 1
+    fi
+    write_revert_helper "${WORK_DIR}/revert.sh"
+)
+
+cmp -s "${ROOT_DIR}/ops/firewall/nftables.conf" "${WORK_DIR}/default.nft" ||
+    fail "default firewall render is not the live nftables.conf"
+
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 2222 accept$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 22 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 25566 accept$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 25565 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*udp dport 19133 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 19133 accept$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*dport 19132 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^delete table inet filter$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*flush[[:space:]]+ruleset'
+
+bash -n "${WORK_DIR}/revert.sh"
+assert_grep "${WORK_DIR}/revert.sh" '/usr/sbin/nft -f'
+assert_grep "${WORK_DIR}/revert.sh" 'delete table inet filter'
+assert_not_grep "${WORK_DIR}/revert.sh" '^[[:space:]]*flush[[:space:]]+ruleset'
+if command -v stat >/dev/null 2>&1; then
+    if stat -c %a "${WORK_DIR}/revert.sh" >/dev/null 2>&1; then
+        mode="$(stat -c %a "${WORK_DIR}/revert.sh")"
+    else
+        mode="$(stat -f %OLp "${WORK_DIR}/revert.sh")"
+    fi
+    [[ "$mode" == "700" ]] || fail "revert helper mode is ${mode}, expected 700"
+fi
+
+# nft -c checks syntax. It still opens a netlink socket, which needs
+# CAP_NET_ADMIN. Root can do it directly; otherwise try passwordless sudo.
+# A permission failure is skipped. A syntax error is not.
+nft_check() {
+    local file="$1" err
+    err="$(mktemp)"
+    if nft -c -f "$file" 2>"$err"; then
+        rm -f "$err"
+        return 0
+    fi
+    if grep -q -E 'Operation not permitted|cache initialization failed' "$err" &&
+        sudo -n nft -c -f "$file" 2>"$err"; then
+        rm -f "$err"
+        return 0
+    fi
+    if grep -q -E 'Operation not permitted|cache initialization failed|a password is required' "$err"; then
+        echo "skipping nft -c for ${file}: no permission to open netlink" >&2
+        rm -f "$err"
+        return 0
+    fi
+    cat "$err" >&2
+    rm -f "$err"
+    return 1
+}
+
+if command -v nft >/dev/null 2>&1; then
+    nft_check "${WORK_DIR}/default.nft"
+    nft_check "${WORK_DIR}/custom.nft"
+fi
+
+echo "Host bootstrap checks passed"
