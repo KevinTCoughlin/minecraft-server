@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MIT
+// Path: /etc/apt/apt.conf.d/99zz-reboot-flag. Runs after Debian's
+// 99needrestart hook. Never fails an apt run. Rollback: delete this file.
+DPkg::Post-Invoke { "test -x /usr/local/sbin/needrestart-reboot-flag && /usr/local/sbin/needrestart-reboot-flag || true"; };

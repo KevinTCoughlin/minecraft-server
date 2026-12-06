@@ -1,0 +1,103 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Run one Minecraft RCON command. The password is read from an env file and is
+# never stored in this repo.
+#
+#   mc-rcon list
+#   mc-rcon --env-file /path/to/rcon.env list
+#
+# Default env file: ${MC_RCON_ENV:-$HOME/.config/minecraft-dev/rcon.env}
+# The file must not be group or world accessible. It may set:
+#   RCON_HOST       default 127.0.0.1
+#   RCON_PORT       default 25575
+#   RCON_PASSWORD   required
+# Copy ops/reboot/rcon.env.example on the host. Do not commit the copy.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: mc-rcon [--env-file PATH] <command>
+
+Read RCON_HOST, RCON_PORT, and RCON_PASSWORD from an env file and run one
+command through mcrcon. The default file is
+$HOME/.config/minecraft-dev/rcon.env, or MC_RCON_ENV when that is set.
+EOF
+}
+
+ENV_FILE="${MC_RCON_ENV:-${HOME}/.config/minecraft-dev/rcon.env}"
+args=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --env-file)
+            shift
+            [[ $# -gt 0 ]] || { printf 'mc-rcon: --env-file needs a path\n' >&2; exit 2; }
+            ENV_FILE="$1"
+            shift
+            ;;
+        --help|-h)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            args+=("$@")
+            break
+            ;;
+        -*)
+            printf 'mc-rcon: unknown option %s\n' "$1" >&2
+            exit 2
+            ;;
+        *)
+            args+=("$1")
+            shift
+            ;;
+    esac
+done
+
+if [[ ${#args[@]} -lt 1 ]]; then
+    printf 'usage: mc-rcon [--env-file PATH] <command>\n' >&2
+    exit 2
+fi
+if [[ ! -f "$ENV_FILE" ]]; then
+    printf 'mc-rcon: RCON env file not found: %s\n' "$ENV_FILE" >&2
+    exit 1
+fi
+
+file_mode() {
+    local p="$1" cur
+    if cur="$(stat -c %a "$p" 2>/dev/null)"; then
+        printf '%s\n' "$cur"
+        return 0
+    fi
+    if cur="$(stat -f %OLp "$p" 2>/dev/null)"; then
+        printf '%s\n' "$cur"
+        return 0
+    fi
+    return 1
+}
+
+mode="$(file_mode "$ENV_FILE")" || {
+    printf 'mc-rcon: cannot read mode of %s\n' "$ENV_FILE" >&2
+    exit 1
+}
+if [[ ! "$mode" =~ ^[0-7]00$ ]]; then
+    printf 'mc-rcon: %s must not be group or world accessible (is %s)\n' "$ENV_FILE" "$mode" >&2
+    exit 1
+fi
+
+set -a
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+set +a
+
+: "${RCON_HOST:=127.0.0.1}"
+: "${RCON_PORT:=25575}"
+if [[ -z "${RCON_PASSWORD:-}" ]]; then
+    printf 'mc-rcon: RCON_PASSWORD is not set in %s\n' "$ENV_FILE" >&2
+    exit 1
+fi
+if ! command -v mcrcon >/dev/null 2>&1; then
+    printf 'mc-rcon: mcrcon is not installed\n' >&2
+    exit 1
+fi
+exec mcrcon -H "$RCON_HOST" -P "$RCON_PORT" -p "$RCON_PASSWORD" "${args[@]}"

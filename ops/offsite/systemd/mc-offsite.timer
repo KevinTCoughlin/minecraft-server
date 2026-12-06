@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Daily at 03:45 America/Los_Angeles, after mc-reboot-if-idle (02:15-03:15) and
+# mc-backup (03:30, plus up to 10 min jitter, about 10 s of work). The script
+# waits on the shared maintenance lock, then uploads without holding it. Done
+# before the update window (04:05 plugin, 04:15 server, through 07:55). It does
+# nothing until OFFSITE_TARGET is set in ~/.config/mc-offsite/offsite.env.
+[Unit]
+Description=Daily off-box copy of the minecraft-dev backup
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 America/Los_Angeles
+RandomizedDelaySec=3m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

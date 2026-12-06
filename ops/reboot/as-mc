@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Run a command as the rootless game user with its systemd user session env.
+# Path: /usr/local/sbin/as-mc. MC_USER overrides the user (default mc).
+set -euo pipefail
+u="${MC_USER:-mc}"
+uid="$(id -u "$u")"
+home="$(getent passwd "$u" | cut -d: -f6)"
+cd "$home"
+exec runuser -u "$u" -- env HOME="$home" USER="$u" XDG_RUNTIME_DIR="/run/user/${uid}" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${uid}/bus" \
+    PATH="${home}/.local/bin:/usr/local/bin:/usr/bin:/bin" "$@"

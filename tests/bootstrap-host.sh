@@ -80,6 +80,12 @@ for phrase in \
     "maxretry 5" \
     "Login methods unchanged" \
     "90-hardening.conf" \
+    "95-hardening-pass2.conf" \
+    "harden-ssh-revert" \
+    "Does not change the SSH port" \
+    "01:20" \
+    "mc-reboot-if-idle" \
+    "03:30" \
     "policy drop" \
     "No flush ruleset" \
     "fw-revert" \
@@ -99,16 +105,28 @@ done
 # Config files stay free of login-method settings and secrets.
 for file in \
     "${ROOT_DIR}/ops/ssh/50-hardening.conf" \
+    "${ROOT_DIR}/ops/hardening/sshd-01-hardening-pass2.conf.in" \
     "${ROOT_DIR}/ops/fail2ban/50-bantime.conf" \
     "${ROOT_DIR}/ops/fail2ban/51-sshd.conf" \
     "${ROOT_DIR}/ops/firewall/nftables.conf" \
-    "${ROOT_DIR}/ops/sysctl/90-hardening.conf"
+    "${ROOT_DIR}/ops/sysctl/90-hardening.conf" \
+    "${ROOT_DIR}/ops/hardening/sysctl-hardening-extra.conf"
 do
     assert_not_grep "$file" '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication)[[:space:]]'
+    assert_not_grep "$file" '^[[:space:]]*Port[[:space:]]'
 done
 
-if grep -R -n -E 'RCON_PASSWORD|142\.11\.231\.78|BEGIN OPENSSH PRIVATE' "${ROOT_DIR}/ops"; then
-    fail "ops tree contains a secret or the live host address"
+assert_not_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" 'password fallback'
+assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" 'only keys wins'
+
+if grep -R -n -E '142\.11\.231\.78|BEGIN OPENSSH PRIVATE' "${ROOT_DIR}/ops"; then
+    fail "ops tree contains a private key or the live host address"
+fi
+if grep -R -n -E '^[[:space:]]*(RCON_PASSWORD|R2_SECRET_ACCESS_KEY|R2_ACCESS_KEY_ID)=[^[:space:]#]' "${ROOT_DIR}/ops"; then
+    fail "ops tree contains a credential value"
+fi
+if grep -R -n -E '([0-9]{1,3}\.){3}[0-9]{1,3}' "${ROOT_DIR}/ops" | grep -v '127\.0\.0\.1'; then
+    fail "ops tree contains an IP address"
 fi
 
 assert_grep "${ROOT_DIR}/ops/ssh/50-hardening.conf" '^X11Forwarding no$'
@@ -141,6 +159,17 @@ assert_grep "${ROOT_DIR}/ops/sysctl/90-hardening.conf" '^net\.core\.bpf_jit_hard
 assert_grep "${ROOT_DIR}/ops/apt/20auto-upgrades" '^APT::Periodic::Update-Package-Lists "1";$'
 assert_grep "${ROOT_DIR}/ops/apt/20auto-upgrades" '^APT::Periodic::Unattended-Upgrade "1";$'
 assert_grep "${ROOT_DIR}/ops/apt/52unattended-upgrades-local" '^Unattended-Upgrade::Automatic-Reboot "false";$'
+assert_grep "${ROOT_DIR}/ops/apt/mc-before-idle-reboot.conf" '^OnCalendar=$'
+assert_grep "${ROOT_DIR}/ops/apt/mc-before-idle-reboot.conf" '^OnCalendar=\*-\*-\* 01:20:00 America/Los_Angeles$'
+assert_grep "${ROOT_DIR}/ops/apt/mc-before-idle-reboot.conf" '^RandomizedDelaySec=5min$'
+assert_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=\*-\*-\* 02:15:00 America/Los_Angeles$'
+assert_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=\*-\*-\* 02:35:00 America/Los_Angeles$'
+assert_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=\*-\*-\* 02:55:00 America/Los_Angeles$'
+assert_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=\*-\*-\* 03:15:00 America/Los_Angeles$'
+assert_not_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=.*03:35'
+assert_not_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" '^OnCalendar=.*02\.\.03'
+assert_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" 'mc-before-idle-reboot.conf'
+assert_not_grep "${ROOT_DIR}/ops/reboot/systemd/mc-reboot-if-idle.timer" 'after the nightly unattended'
 
 assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" 'policy drop;'
 assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^delete table inet filter$'

@@ -1,0 +1,152 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Receiver for mc-offsite's SSH target. Runs on the backup host as the forced
+# command of one restricted authorized_keys entry:
+#   restrict,from="<mc-ip>",command="/usr/local/sbin/mc-offsite-recv" ssh-ed25519 ...
+# The key can only call the verbs below; it cannot get a shell, forward ports,
+# read archives back, or delete anything outside this script's retention.
+#
+#   status                      free/total bytes and counts, one line
+#   list                        archives held (daily/ and weekly/)
+#   put <name> <size> <sha256>  read <size> bytes from stdin, verify the sha256,
+#                               store as daily/<name>, link a weekly copy when due,
+#                               apply retention. Refuses when free space is low.
+#   verify [<name>|latest]      sha256 + zstd + tar test and a scratch extract
+#                               (level.dat gzip, region files); never touches
+#                               anything but a temp dir under the backup dir.
+#
+# Also runnable by root for admin use:  mc-offsite-recv verify latest
+# Config: /etc/mc-offsite-recv.conf (see mc-offsite-recv.conf.example).
+set -uo pipefail
+CONF="${MC_OFFSITE_RECV_CONF:-/etc/mc-offsite-recv.conf}"
+DIR=/var/backups/mc-offsite
+DAILY_KEEP=3
+WEEKLY_KEEP=2
+MIN_FREE_GB=6        # refuse an upload that would leave less than this free
+MAX_TOTAL_GB=8       # refuse when archives held + the new one would exceed this
+MAX_ARCHIVE_GB=4     # refuse a single archive larger than this
+WEEKLY_EVERY_DAYS=6
+# shellcheck disable=SC1090
+[[ -r "${CONF}" ]] && source "${CONF}"
+GB=$((1024 * 1024 * 1024))
+NAME_RE='^daily-[0-9]{8}-[0-9]{6}\.tar\.zst(\.gpg)?$'
+umask 077
+
+die() { echo "ERR $*"; logger -t mc-offsite-recv "refused: $*" 2>/dev/null || true; exit 1; }
+note() { logger -t mc-offsite-recv "$*" 2>/dev/null || true; }
+
+cmd="${SSH_ORIGINAL_COMMAND:-$*}"
+read -r verb a1 a2 a3 extra <<<"${cmd}"
+[[ -z "${extra:-}" ]] || die "too many arguments"
+[[ -d "${DIR}" ]] || die "backup dir ${DIR} missing"
+mkdir -p "${DIR}/daily" "${DIR}/weekly"
+
+free_bytes() { df -B1 --output=avail "${DIR}" | tail -1 | tr -d ' '; }
+total_bytes() { du -sb "${DIR}/daily" "${DIR}/weekly" | awk '{s+=$1} END {print s+0}'; }
+archives() { find "${DIR}/$1" -maxdepth 1 -type f -regextype posix-extended -regex '.*/daily-[0-9]{8}-[0-9]{6}\.tar\.zst(\.gpg)?' -printf '%f\n' | sort -r; }
+name_date() { local d=${1#daily-}; echo "${d:0:8}"; }
+
+prune() {
+    local d keep f
+    for d in daily weekly; do
+        keep=${DAILY_KEEP}; [[ ${d} == weekly ]] && keep=${WEEKLY_KEEP}
+        while read -r f; do
+            [[ -n "${f}" ]] || continue
+            rm -f -- "${DIR}/${d}/${f}" "${DIR}/${d}/${f}.sha256"
+            note "pruned ${d}/${f}"
+            echo "pruned ${d}/${f}"
+        done < <(archives "${d}" | tail -n +$((keep + 1)))
+    done
+}
+
+case "${verb:-}" in
+status)
+    echo "free_bytes=$(free_bytes) total_bytes=$(total_bytes) daily=$(archives daily | wc -l) weekly=$(archives weekly | wc -l) newest=$(archives daily | head -1)"
+    ;;
+list)
+    for d in daily weekly; do
+        while read -r f; do
+            [[ -n "${f}" ]] && echo "${d}/${f} $(stat -c %s "${DIR}/${d}/${f}")"
+        done < <(archives "${d}")
+    done
+    ;;
+put)
+    name=${a1:-}; size=${a2:-}; sha=${a3:-}
+    [[ "${name}" =~ ${NAME_RE} ]] || die "bad archive name"
+    [[ "${size}" =~ ^[0-9]{1,12}$ && "${sha}" =~ ^[0-9a-f]{64}$ ]] || die "bad size or sha256"
+    ((size > 0 && size <= MAX_ARCHIVE_GB * GB)) || die "size ${size} outside 1..${MAX_ARCHIVE_GB}GiB"
+    exec 8>"${DIR}/.lock"
+    flock -n 8 || die "another upload is running"
+    final="${DIR}/daily/${name}"
+    if [[ -f "${final}" && "$(cut -d' ' -f1 "${final}.sha256" 2>/dev/null)" == "${sha}" && "$(stat -c %s "${final}")" == "${size}" ]]; then
+        echo "OK exists ${name}"
+        exit 0
+    fi
+    free=$(free_bytes); total=$(total_bytes)
+    ((free - size >= MIN_FREE_GB * GB)) || die "low space: free $((free / GB))GiB, upload ${size}B, need to keep ${MIN_FREE_GB}GiB free"
+    ((total + size <= MAX_TOTAL_GB * GB)) || die "quota: holding $((total / GB))GiB, cap ${MAX_TOTAL_GB}GiB"
+    part="${DIR}/daily/.${name}.part"
+    trap 'rm -f "${part}"' EXIT
+    got_sha=$(head -c "${size}" | tee "${part}" | sha256sum | cut -d' ' -f1)
+    got_size=$(stat -c %s "${part}" 2>/dev/null || echo 0)
+    [[ "${got_size}" == "${size}" ]] || die "short upload: got ${got_size} of ${size} bytes"
+    [[ "${got_sha}" == "${sha}" ]] || die "sha256 mismatch: got ${got_sha}"
+    mv -f "${part}" "${final}"
+    echo "${sha}  ${name}" > "${final}.sha256"
+    # Weekly copy: a hardlink (no extra space until the daily copy is pruned).
+    newest_weekly=$(archives weekly | head -1)
+    make_weekly=1
+    if [[ -n "${newest_weekly}" ]]; then
+        age_days=$(( ($(date -d "$(name_date "${name}")" +%s) - $(date -d "$(name_date "${newest_weekly}")" +%s)) / 86400 ))
+        ((age_days >= WEEKLY_EVERY_DAYS)) || make_weekly=0
+    fi
+    if ((make_weekly)); then
+        ln -f "${final}" "${DIR}/weekly/${name}"
+        echo "${sha}  ${name}" > "${DIR}/weekly/${name}.sha256"
+        echo "weekly ${name}"
+    fi
+    prune
+    note "stored ${name} (${size} bytes)"
+    echo "OK stored ${name} size=${size} sha256=${sha} free_bytes=$(free_bytes)"
+    ;;
+verify)
+    target=${a1:-latest}
+    if [[ "${target}" == latest ]]; then
+        target=$(archives daily | head -1)
+        [[ -n "${target}" ]] || die "no archives"
+    fi
+    [[ "${target}" =~ ${NAME_RE} ]] || die "bad archive name"
+    f="${DIR}/daily/${target}"
+    [[ -f "${f}" ]] || f="${DIR}/weekly/${target}"
+    [[ -f "${f}" ]] || die "${target} not found"
+    want=$(cut -d' ' -f1 "${f}.sha256" 2>/dev/null)
+    have=$(sha256sum "${f}" | cut -d' ' -f1)
+    [[ -n "${want}" && "${want}" == "${have}" ]] || die "sha256 mismatch for ${target} (sidecar ${want:-none}, file ${have})"
+    echo "sha256 ok ${have}"
+    if [[ "${target}" == *.gpg ]]; then
+        echo "OK ${target} (encrypted; checksum verified, content test needs the passphrase)"
+        exit 0
+    fi
+    zstd -tq "${f}" || die "zstd integrity failed"
+    size=$(stat -c %s "${f}")
+    if (( $(free_bytes) - 4 * size < MIN_FREE_GB * GB )); then
+        tar --zstd -tf "${f}" | grep -q '/level\.dat$' || die "no level.dat in listing"
+        echo "OK ${target} (listing only: not enough free space for a scratch extract)"
+        exit 0
+    fi
+    scratch=$(mktemp -d "${DIR}/.verify.XXXXXX")
+    trap 'rm -rf "${scratch}"' EXIT
+    tar --zstd -xf "${f}" -C "${scratch}" || die "extract failed"
+    level=$(sed -n 's/^level-name=//p' "${scratch}/server.properties" 2>/dev/null)
+    [[ -n "${level}" ]] || die "server.properties missing or has no level-name"
+    ldir="${scratch}/${level}"; [[ -d "${ldir}" ]] || ldir="${scratch}/worlds/${level}"
+    [[ -s "${ldir}/level.dat" ]] || die "${level}/level.dat missing"
+    gzip -tq "${ldir}/level.dat" || die "level.dat is not valid gzip NBT"
+    regions=$(find "${ldir}" -name '*.mca' -size +0 | wc -l)
+    ((regions > 0)) || die "no region files"
+    echo "OK ${target} restored to scratch: level=${level} regions=${regions}"
+    ;;
+*)
+    die "unknown command (status|list|put|verify)"
+    ;;
+esac
