@@ -41,6 +41,9 @@ jobs:
       - name: Test host bootstrap
         run: tests/bootstrap-host.sh
 
+      - name: Test host ops scripts
+        run: tests/ops-host.sh
+
       - name: Test entrypoint stop before ready
         if: runner.os == 'Linux'
         run: tests/entrypoint-stop.sh
@@ -84,8 +87,20 @@ jobs:
 
       - name: Validate shell scripts
         run: |
-          bash -n setup.sh scripts/*.sh ops/*.sh docker/entrypoint.sh
-          shellcheck setup.sh scripts/*.sh ops/*.sh tests/*.sh docker/entrypoint.sh
+          set -euo pipefail
+          shell_files=()
+          while IFS= read -r f; do
+            case "$f" in
+              *.sh) shell_files+=("$f") ;;
+              *)
+                if head -n 1 "$f" | grep -q bash; then
+                  shell_files+=("$f")
+                fi
+                ;;
+            esac
+          done < <(find setup.sh scripts ops tests docker/entrypoint.sh -type f | sort)
+          bash -n "${shell_files[@]}"
+          shellcheck "${shell_files[@]}"
 
       - name: Publish test report
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1

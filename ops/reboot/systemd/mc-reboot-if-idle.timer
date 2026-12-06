@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+# 02:15, 02:35, 02:55, 03:15 America/Los_Angeles.
+# Four explicit times, not 02..03:15/20. That range also fires at 03:35 and
+# 03:55, which lands on mc-backup (03:30) and mc-offsite (03:45).
+# This is after apt-daily-upgrade only when that timer is pinned to 01:20 PT
+# by mc-before-idle-reboot.conf (ops/bootstrap-host.sh installs the drop-in).
+# Stock Debian apt-daily-upgrade is about 06:00 plus up to 60 minutes, which
+# is later than this window, so a kernel update would otherwise wait until the
+# next night. The window stays before mc-backup (03:30), mc-offsite (03:45),
+# and the 04:05-07:55 updater window. The script also takes the shared
+# maintenance lock and skips the reboot when that lock is busy.
+# Persistent=false: a VPS that was off during the window does not reboot later
+# in the day, which would land on top of the updater window.
+[Unit]
+Description=Check for an idle-time reboot (02:15 to 03:15 Pacific, every 20 minutes)
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 America/Los_Angeles
+OnCalendar=*-*-* 02:35:00 America/Los_Angeles
+OnCalendar=*-*-* 02:55:00 America/Los_Angeles
+OnCalendar=*-*-* 03:15:00 America/Los_Angeles
+RandomizedDelaySec=60
+Persistent=false
+
+[Install]
+WantedBy=timers.target

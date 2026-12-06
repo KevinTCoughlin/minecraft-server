@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Write /var/run/reboot-required when needrestart reports a pending kernel or
+# a process that cannot be restarted without disturbing the game servers
+# (PID 1, the per-user systemd managers that own the rootless containers,
+# dbus). The idle-reboot timer then reboots in its window, only when no human
+# is online and no SSH session is open. Never restarts or reboots anything.
+#
+# Path: /usr/local/sbin/needrestart-reboot-flag (run from the apt hook
+# /etc/apt/apt.conf.d/99zz-reboot-flag, after Debian's 99needrestart).
+#   needrestart-reboot-flag            set the flag if needed
+#   needrestart-reboot-flag --dry-run  print the decision only
+set -euo pipefail
+DRY=0
+[[ "${1:-}" == "--dry-run" ]] && DRY=1
+FLAG="${REBOOT_REQUIRED_FILE:-/var/run/reboot-required}"
+command -v needrestart >/dev/null 2>&1 || exit 0
+out=$(needrestart -b -r l 2>/dev/null) || exit 0
+reason=""
+ksta=$(printf '%s\n' "$out" | sed -n 's/^NEEDRESTART-KSTA: //p')
+if [[ "$ksta" == "2" || "$ksta" == "3" ]]; then
+    reason="kernel"
+fi
+svc=$(printf '%s\n' "$out" | sed -n 's/^NEEDRESTART-SVC: //p' |
+    grep -E '^(systemd-manager|systemd-user|user@[0-9]+\.service|dbus(-broker)?\.service)$' |
+    tr '\n' ' ' || true)
+if [[ -n "$svc" ]]; then
+    reason="${reason:+$reason, }${svc% }"
+fi
+if [[ -z "$reason" ]]; then
+    ((DRY)) && echo "no reboot needed"
+    exit 0
+fi
+if ((DRY)); then
+    echo "would flag reboot: ${reason}"
+    exit 0
+fi
+if [[ ! -e "$FLAG" ]]; then
+    printf '*** System restart required ***\n' > "$FLAG"
+    logger -t needrestart-reboot-flag -- "reboot flagged: ${reason}"
+fi
+printf 'needrestart: %s\n' "$reason" >> "${FLAG}.pkgs"

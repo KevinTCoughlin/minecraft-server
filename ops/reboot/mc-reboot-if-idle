@@ -1,0 +1,84 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Reboot for pending package updates (kernel, libc, ...) only when nobody is on
+# the Minecraft dev server and nobody is logged in over SSH.
+#
+#   mc-reboot-if-idle             reboot if needed and idle
+#   mc-reboot-if-idle --dry-run   print the decision, never reboot
+#
+# A server that is not running is ignored. A server that runs but whose player
+# count cannot be read (RCON down) blocks the reboot. The timer window is
+# 02:15-03:15 America/Los_Angeles, after the apt-daily-upgrade drop-in at
+# 01:20 and before mc-backup (03:30), mc-offsite (03:45), and the 04:05-07:55
+# updater window. This script takes the shared maintenance lock and skips the
+# reboot when that lock is busy.
+#
+# MC_REBOOT_ASSUME_REQUIRED=1 skips the /var/run/reboot-required check (tests).
+# MC_REBOOT_CMD replaces `systemctl reboot` (tests). MC_WHO_CMD replaces `who`.
+set -euo pipefail
+DRY=0
+[[ "${1:-}" == "--dry-run" ]] && DRY=1
+REQUIRED_FILE="${MC_REBOOT_REQUIRED_FILE:-/var/run/reboot-required}"
+LOCK="${MC_LOCK:-/home/mc/.local/state/minecraft-dev/maintenance.lock}"
+AS="${MC_AS:-/usr/local/sbin/as-mc}"
+USER_NAME="${MC_USER:-mc}"
+say() {
+    logger -t mc-reboot-if-idle -- "$*" 2>/dev/null || true
+    printf '%s\n' "$*"
+}
+
+sessions() {
+    if [[ -n "${MC_WHO_CMD:-}" ]]; then
+        "$MC_WHO_CMD"
+        return
+    fi
+    who
+}
+
+# Do not create /home/mc. If the lock directory is missing, no other job can
+# be holding the lock.
+lock_dir="$(dirname "${LOCK}")"
+if [[ -d "$lock_dir" ]]; then
+    exec 9>>"${LOCK}"
+    flock -n 9 || { say "another maintenance job is running; not rebooting"; exit 0; }
+fi
+if [[ ! -e "${REQUIRED_FILE}" && "${MC_REBOOT_ASSUME_REQUIRED:-0}" != "1" ]]; then
+    say "no reboot required"
+    exit 0
+fi
+if [[ -n "${MC_PLAYERS:-}" ]]; then
+    PLAYERS="${MC_PLAYERS}"
+else
+    mc_home="$(getent passwd "$USER_NAME" 2>/dev/null | cut -d: -f6 || true)"
+    PLAYERS="${mc_home:-/home/mc}/.local/bin/mc-players"
+fi
+if "$AS" systemctl --user is-active --quiet minecraft-dev.service \
+    || "$AS" systemctl --user is-active --quiet minecraft-dad.service; then
+    if ! out=$("$AS" "$PLAYERS" 2>&1); then
+        say "minecraft-dev: player count unknown (${out}); not rebooting"
+        exit 0
+    fi
+    humans=${out#humans=}
+    if [[ ! "$humans" =~ ^[0-9]+$ ]]; then
+        say "minecraft-dev: player count unknown (${out}); not rebooting"
+        exit 0
+    fi
+    if ((humans > 0)); then
+        say "minecraft-dev: ${humans} player(s) online; not rebooting"
+        exit 0
+    fi
+fi
+if [[ -n "$(sessions)" ]]; then
+    say "interactive session(s) logged in; not rebooting"
+    exit 0
+fi
+if ((DRY)); then
+    say "reboot required and idle: would reboot (dry run)"
+    exit 0
+fi
+say "reboot required and idle: rebooting"
+if [[ -n "${MC_REBOOT_CMD:-}" ]]; then
+    # shellcheck disable=SC2086 # a test override may be a command plus arguments
+    exec $MC_REBOOT_CMD
+fi
+exec systemctl reboot

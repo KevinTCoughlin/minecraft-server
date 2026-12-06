@@ -54,6 +54,11 @@ Thumbs.db
 .env
 *.local
 
+# Host-only secrets. The *.example templates stay tracked.
+rcon.env
+offsite.env
+r2.env
+
 # Backups
 backups/
 *.tar.gz

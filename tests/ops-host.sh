@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+# Checks for the host ops scripts: syntax, dry runs, and decision logic.
+# Nothing here talks to a host, opens a firewall, or reboots the machine.
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK=""
+
+cleanup() {
+    if [[ -n "${LOCK_HOLDER:-}" ]]; then
+        kill "$LOCK_HOLDER" 2>/dev/null || true
+        wait "$LOCK_HOLDER" 2>/dev/null || true
+    fi
+    if [[ -n "$WORK" ]]; then
+        rm -rf "$WORK"
+    fi
+}
+trap cleanup EXIT
+
+fail() {
+    echo "ops-host: $*" >&2
+    exit 1
+}
+
+bash_scripts() {
+    local f
+    while IFS= read -r f; do
+        case "$f" in
+            *.sh) printf '%s\n' "$f" ;;
+            *)
+                if head -n 1 "$f" | grep -q bash; then
+                    printf '%s\n' "$f"
+                fi
+                ;;
+        esac
+    done < <(find "${ROOT_DIR}/ops" -type f | sort)
+}
+
+while IFS= read -r script; do
+    bash -n "$script"
+done < <(bash_scripts)
+
+if command -v shellcheck >/dev/null 2>&1; then
+    while IFS= read -r script; do
+        shellcheck -s bash "$script"
+    done < <(bash_scripts)
+fi
+
+WORK="$(mktemp -d)"
+# A bug in mc-reboot-if-idle must not reboot this machine.
+REBOOT_LOG="${WORK}/reboot.log"
+cat > "${WORK}/no-reboot" <<'EOF'
+#!/bin/bash
+echo called >> "${REBOOT_LOG:?}"
+exit 0
+EOF
+chmod 755 "${WORK}/no-reboot"
+
+cat > "${WORK}/as-up" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == "systemctl" ]]; then
+    exit 0
+fi
+exec "$@"
+EOF
+cat > "${WORK}/as-down" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == "systemctl" ]]; then
+    exit 1
+fi
+exec "$@"
+EOF
+cat > "${WORK}/rcon-zero" <<'EOF'
+#!/bin/bash
+printf '%s\n' "There are 0 of a max of 20 players online:"
+EOF
+cat > "${WORK}/rcon-two" <<'EOF'
+#!/bin/bash
+printf '%s\n' "There are 2 of a max of 20 players online:"
+EOF
+cat > "${WORK}/rcon-bad" <<'EOF'
+#!/bin/bash
+printf '%s\n' "nope"
+exit 1
+EOF
+cat > "${WORK}/who-empty" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+cat > "${WORK}/who-busy" <<'EOF'
+#!/bin/bash
+printf '%s\n' "someone"
+EOF
+chmod 755 "${WORK}/as-up" "${WORK}/as-down" "${WORK}/rcon-zero" \
+    "${WORK}/rcon-two" "${WORK}/rcon-bad" "${WORK}/who-empty" "${WORK}/who-busy"
+PLAYERS="${ROOT_DIR}/ops/reboot/mc-players"
+
+run_reboot() {
+    REBOOT_LOG="$REBOOT_LOG" \
+        MC_REBOOT_CMD="${WORK}/no-reboot" \
+        MC_LOCK="${MC_LOCK:-${WORK}/no-such-dir/lock}" \
+        MC_REBOOT_REQUIRED_FILE="${MC_REBOOT_REQUIRED_FILE:-${WORK}/no-such-flag}" \
+        "$ROOT_DIR/ops/reboot/mc-reboot-if-idle" "$@"
+}
+
+out="$(run_reboot --dry-run)"
+grep -q 'no reboot required' <<<"$out" || fail "missing reboot-required file should skip: ${out}"
+[[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran when no reboot was required"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+    run_reboot --dry-run)"
+grep -F -q 'would reboot (dry run)' <<<"$out" || fail "idle host should dry-run reboot: ${out}"
+[[ ! -s "$REBOOT_LOG" ]] || fail "dry run invoked the reboot command"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" MC_PLAYERS="$PLAYERS" \
+    MC_RCON="${WORK}/rcon-two" MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
+grep -F -q 'not rebooting' <<<"$out" || fail "online players should block reboot: ${out}"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" MC_PLAYERS="$PLAYERS" \
+    MC_RCON="${WORK}/rcon-bad" MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
+grep -F -q 'player count unknown' <<<"$out" || fail "unknown player count should block reboot: ${out}"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-busy" \
+    run_reboot --dry-run)"
+grep -F -q 'interactive session' <<<"$out" || fail "a logged-in session should block reboot: ${out}"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" MC_PLAYERS="$PLAYERS" \
+    MC_RCON="${WORK}/rcon-zero" MC_WHO_CMD="${WORK}/who-empty" run_reboot)"
+grep -F -q 'idle: rebooting' <<<"$out" || fail "idle required reboot should call the reboot command: ${out}"
+grep -q 'called' "$REBOOT_LOG" || fail "reboot override was not invoked"
+: > "$REBOOT_LOG"
+
+# mc-players parses Paper's list line and fails closed otherwise.
+fake_rcon="${WORK}/fake-rcon"
+cat > "$fake_rcon" <<'EOF'
+#!/bin/bash
+printf '%s\n' "There are 4 of a max of 20 players online:"
+EOF
+chmod 755 "$fake_rcon"
+players="$(MC_RCON="$fake_rcon" "$ROOT_DIR/ops/reboot/mc-players")"
+[[ "$players" == "humans=4" ]] || fail "mc-players parsed ${players}"
+cat > "$fake_rcon" <<'EOF'
+#!/bin/bash
+printf '%s\n' "not a list"
+EOF
+if MC_RCON="$fake_rcon" "$ROOT_DIR/ops/reboot/mc-players" >/dev/null 2>&1; then
+    fail "mc-players accepted an unreadable count"
+fi
+
+# mc-rcon reads the env file path and refuses a loose or empty password file.
+"$ROOT_DIR/ops/reboot/mc-rcon" --help >/dev/null
+if "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "${WORK}/missing.env" list >/dev/null 2>&1; then
+    fail "mc-rcon accepted a missing env file"
+fi
+loose="${WORK}/rcon-loose.env"
+printf 'RCON_HOST=127.0.0.1\nRCON_PORT=25575\nRCON_PASSWORD=%s\n' 'test-secret' > "$loose"
+chmod 644 "$loose"
+if "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "$loose" list >/dev/null 2>&1; then
+    fail "mc-rcon accepted a group-readable env file"
+fi
+empty="${WORK}/rcon-empty.env"
+printf 'RCON_HOST=127.0.0.1\nRCON_PORT=25575\nRCON_PASSWORD=\n' > "$empty"
+chmod 600 "$empty"
+if "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "$empty" list >/dev/null 2>&1; then
+    fail "mc-rcon accepted an empty password"
+fi
+tight="${WORK}/rcon.env"
+printf 'RCON_HOST=127.0.0.1\nRCON_PORT=25575\nRCON_PASSWORD=%s\n' 'test-secret' > "$tight"
+chmod 600 "$tight"
+cat > "${WORK}/mcrcon" <<'EOF'
+#!/bin/bash
+printf '%s\n' "There are 1 of a max of 20 players online:"
+EOF
+chmod 755 "${WORK}/mcrcon"
+listed="$(PATH="${WORK}:${PATH}" "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "$tight" list)"
+[[ "$listed" == "There are 1 of a max of 20 players online:" ]] || fail "mc-rcon output: ${listed}"
+
+# Pass 2 dry-run refuses login methods and a port change, and skips ssh on request.
+"$ROOT_DIR/ops/harden-extra.sh" --help >/dev/null
+if HARDEN_REVERT_AFTER=1s "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
+    fail "a 1s ssh revert window should fail"
+fi
+skipped="$("$ROOT_DIR/ops/harden-extra.sh" --dry-run --skip-ssh)"
+grep -q 'sshd step skipped' <<<"$skipped" || fail "skip-ssh did not skip sshd"
+grep -q '95-hardening-pass2.conf' <<<"$skipped" || fail "dry-run did not mention the extra sysctl file"
+
+rendered="$("$ROOT_DIR/ops/harden-extra.sh" --dry-run)"
+grep -q '^AllowUsers ' <<<"$rendered" && fail "AllowUsers was rendered without --allow-users"
+grep -q 'LogLevel VERBOSE' <<<"$rendered" || fail "pass-2 sshd drop-in was not rendered"
+
+bad_dir="${WORK}/bad-ssh"
+mkdir -p "$bad_dir"
+cp -a "${ROOT_DIR}/ops/hardening/." "$bad_dir/"
+printf '\nPasswordAuthentication yes\n' >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
+if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
+    fail "a login-method drop-in was accepted"
+fi
+cp -a "${ROOT_DIR}/ops/hardening/." "$bad_dir/"
+printf '\nPort 2222\n' >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
+if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
+    fail "an SSH port change was accepted"
+fi
+
+grep -q 'OFFSITE_DAILY_KEEP:-7' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"
+grep -q 'OFFSITE_WEEKLY_KEEP:-4' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"
+grep -q 'DAILY_KEEP=3' "${ROOT_DIR}/ops/offsite/receiver/mc-offsite-recv.conf.example"
+grep -q 'WEEKLY_KEEP=2' "${ROOT_DIR}/ops/offsite/receiver/mc-offsite-recv.conf.example"
+
+git -C "$ROOT_DIR" check-ignore -q ops/reboot/rcon.env || fail "rcon.env is not gitignored"
+git -C "$ROOT_DIR" check-ignore -q ops/offsite/config/r2.env || fail "r2.env is not gitignored"
+git -C "$ROOT_DIR" check-ignore -q ops/offsite/config/offsite.env || fail "offsite.env is not gitignored"
+if git -C "$ROOT_DIR" check-ignore -q ops/reboot/rcon.env.example; then
+    fail "rcon.env.example should stay tracked"
+fi
+if git -C "$ROOT_DIR" check-ignore -q ops/offsite/config/r2.env.example; then
+    fail "r2.env.example should stay tracked"
+fi
+
+# mc-offsite with no target, a bad target, a loose config, and an ssh check.
+offsite_home="${WORK}/home"
+mkdir -p "$offsite_home"
+run_offsite() {
+    HOME="$offsite_home" MC_LOCK="${WORK}/offsite.lock" MC_BACKUP_DIR="${WORK}/backups" \
+        "$ROOT_DIR/ops/offsite/bin/mc-offsite" "$@"
+}
+status_out="$(run_offsite --status)"
+[[ "$status_out" == "never" ]] || fail "missing status was ${status_out}"
+none_out="$(OFFSITE_TARGET=none run_offsite)"
+grep -q 'no target configured' <<<"$none_out" || fail "none target did not no-op: ${none_out}"
+grep -q '^SKIP ' "${offsite_home}/.local/state/mc-offsite/last" || fail "none target did not record SKIP"
+if OFFSITE_TARGET=ftp run_offsite >/dev/null 2>&1; then
+    fail "unknown offsite target was accepted"
+fi
+if OFFSITE_TARGET=ssh OFFSITE_ENCRYPT=gpg run_offsite >/dev/null 2>&1; then
+    fail "gpg without a passphrase was accepted"
+fi
+mkdir -p "${offsite_home}/.config/mc-offsite"
+printf 'OFFSITE_TARGET=none\n' > "${offsite_home}/.config/mc-offsite/offsite.env"
+chmod 644 "${offsite_home}/.config/mc-offsite/offsite.env"
+if run_offsite >/dev/null 2>&1; then
+    fail "a group-readable offsite.env was accepted"
+fi
+rm -f "${offsite_home}/.config/mc-offsite/offsite.env"
+
+key="${WORK}/id_ed25519"
+kh="${WORK}/known_hosts"
+printf '%s\n' 'not-a-key' > "$key"
+printf '%s\n' 'receiver.example ssh-ed25519 AAAA-placeholder' > "$kh"
+cat > "${WORK}/ssh" <<'EOF'
+#!/bin/bash
+last=""
+for arg in "$@"; do
+    last="$arg"
+done
+if [[ "$last" == "status" ]]; then
+    printf '%s\n' "free_bytes=1"
+    exit 0
+fi
+printf 'unexpected ssh command\n' >&2
+exit 1
+EOF
+chmod 755 "${WORK}/ssh"
+check_out="$(PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+    OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" run_offsite --check)"
+grep -q 'check ok (ssh)' <<<"$check_out" || fail "ssh check failed: ${check_out}"
+
+# Receiver rejects a bad archive name before it reads a body.
+recv_dir="${WORK}/recv"
+mkdir -p "$recv_dir"
+printf 'DIR=%s\n' "$recv_dir" > "${WORK}/recv.conf"
+if MC_OFFSITE_RECV_CONF="${WORK}/recv.conf" "$ROOT_DIR/ops/offsite/receiver/mc-offsite-recv" put badname 1 abcdef >/dev/null 2>&1; then
+    fail "receiver accepted a bad archive name"
+fi
+
+if stat -c %Y / >/dev/null 2>&1 \
+    && date -d 20200101 +%s >/dev/null 2>&1 \
+    && command -v flock >/dev/null 2>&1 \
+    && command -v numfmt >/dev/null 2>&1 \
+    && command -v sha256sum >/dev/null 2>&1 \
+    && command -v jq >/dev/null 2>&1
+then
+    mkdir -p "${WORK}/lockdir"
+    lock_file="${WORK}/lockdir/maintenance.lock"
+    flock "$lock_file" -c 'sleep 30' &
+    LOCK_HOLDER=$!
+    waited=0
+    while flock -n "$lock_file" -c true; do
+        waited=$((waited + 1))
+        if [[ "$waited" -gt 50 ]]; then
+            fail "could not observe the held maintenance lock"
+        fi
+        sleep 0.1
+    done
+    held="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_LOCK="$lock_file" MC_AS="${WORK}/as-down" \
+        MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run || true)"
+    kill "$LOCK_HOLDER" 2>/dev/null || true
+    wait "$LOCK_HOLDER" 2>/dev/null || true
+    LOCK_HOLDER=""
+    grep -q 'another maintenance job' <<<"$held" || fail "a held lock should skip reboot: ${held}"
+
+    store="${WORK}/r2"
+    mkdir -p "${store}/daily" "${store}/weekly" "${WORK}/backups"
+    printf '%s\n' 'old-archive' > "${store}/daily/daily-20000101-000000.tar.zst"
+    printf '%s\n' 'old' > "${store}/daily/daily-20000101-000000.tar.zst.sha256"
+    printf '%s\n' 'world' > "${WORK}/backups/daily-20261206-120000.tar.zst"
+    cat > "${WORK}/rclone" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+store="${FAKE_R2_STORE:?}"
+remote="${FAKE_R2_REMOTE:?}"
+args=()
+skip_next=0
+for arg in "$@"; do
+    if [[ "$skip_next" -eq 1 ]]; then
+        skip_next=0
+        continue
+    fi
+    case "$arg" in
+        --retries|--low-level-retries|--s3-chunk-size|--s3-upload-concurrency|--bwlimit)
+            skip_next=1
+            ;;
+        --stats-one-line|-v)
+            ;;
+        *)
+            args+=("$arg")
+            ;;
+    esac
+done
+cmd="${args[0]:-}"
+rel() {
+    local p="$1"
+    p="${p#"$remote"}"
+    p="${p#/}"
+    printf '%s\n' "$p"
+}
+case "$cmd" in
+    size)
+        if [[ -n "${FAKE_R2_USED_BYTES:-}" ]]; then
+            printf '{"bytes":%s,"count":1}\n' "$FAKE_R2_USED_BYTES"
+            exit 0
+        fi
+        bytes=0
+        count=0
+        while IFS= read -r f; do
+            [[ -n "$f" ]] || continue
+            size="$(stat -c %s "$f")"
+            bytes=$((bytes + size))
+            count=$((count + 1))
+        done < <(find "$store" -type f)
+        printf '{"bytes":%s,"count":%s}\n' "$bytes" "$count"
+        ;;
+    lsf)
+        dir="$(rel "${args[1]}")"
+        if [[ -d "${store}/${dir}" ]]; then
+            find "${store}/${dir}" -maxdepth 1 -type f -printf '%f\n'
+        fi
+        ;;
+    lsjson)
+        path="$(rel "${args[1]}")"
+        if [[ ! -f "${store}/${path}" ]]; then
+            printf '[]\n'
+            exit 0
+        fi
+        printf '[{"Size":%s}]\n' "$(stat -c %s "${store}/${path}")"
+        ;;
+    cat)
+        path="$(rel "${args[1]}")"
+        cat "${store}/${path}"
+        ;;
+    copyto)
+        src="${args[1]}"
+        dest="$(rel "${args[2]}")"
+        mkdir -p "$(dirname "${store}/${dest}")"
+        if [[ -f "$src" ]]; then
+            cp "$src" "${store}/${dest}"
+        else
+            cp "${store}/$(rel "$src")" "${store}/${dest}"
+        fi
+        ;;
+    deletefile)
+        rm -f "${store}/$(rel "${args[1]}")"
+        ;;
+    *)
+        printf 'fake rclone: unknown %s\n' "$cmd" >&2
+        exit 1
+        ;;
+esac
+EOF
+    chmod 755 "${WORK}/rclone"
+    r2_out="$(PATH="${WORK}:${PATH}" FAKE_R2_STORE="$store" FAKE_R2_REMOTE="fake:bucket" \
+        OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="fake:bucket" OFFSITE_DAILY_KEEP=1 \
+        OFFSITE_WEEKLY_KEEP=1 OFFSITE_MAX_GB=1 OFFSITE_VERIFY_DOWNLOAD=1 \
+        run_offsite)"
+    grep -q 'download check ok' <<<"$r2_out" || fail "r2 upload did not verify: ${r2_out}"
+    [[ -f "${store}/daily/daily-20261206-120000.tar.zst" ]] || fail "daily object missing"
+    [[ -f "${store}/weekly/daily-20261206-120000.tar.zst" ]] || fail "weekly object missing"
+    [[ ! -e "${store}/daily/daily-20000101-000000.tar.zst" ]] || fail "old daily was not pruned"
+    grep -q '^OK r2 ' "${offsite_home}/.local/state/mc-offsite/last" || fail "r2 state was not recorded"
+    sidecar="$(cat "${store}/daily/daily-20261206-120000.tar.zst.sha256")"
+    grep -q 'daily-20261206-120000.tar.zst' <<<"$sidecar" || fail "sha sidecar missing the name"
+
+    if FAKE_R2_STORE="$store" FAKE_R2_REMOTE="fake:bucket" FAKE_R2_USED_BYTES=2000000000 \
+        PATH="${WORK}:${PATH}" OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="fake:bucket" \
+        OFFSITE_MAX_GB=1 run_offsite >/dev/null 2>&1
+    then
+        fail "r2 upload ignored the size cap"
+    fi
+
+    stale="${WORK}/backups/daily-20200101-000000.tar.zst"
+    printf '%s\n' 'stale' > "$stale"
+    touch -d '2020-01-01 00:00:00' "$stale"
+    rm -f "${WORK}/backups/daily-20261206-120000.tar.zst"
+    if FAKE_R2_STORE="$store" FAKE_R2_REMOTE="fake:bucket" PATH="${WORK}:${PATH}" \
+        OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="fake:bucket" OFFSITE_MAX_AGE_H=1 \
+        run_offsite >/dev/null 2>&1
+    then
+        fail "a stale backup was uploaded"
+    fi
+fi
+
+echo "Host ops checks passed"

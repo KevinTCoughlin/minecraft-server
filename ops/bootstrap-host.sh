@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Idempotent host bootstrap for the Debian VPS that runs this server.
-# Reproduces the mc-dev base hardening from 2026-11-26: packages,
-# unattended-upgrades with no automatic reboot, fail2ban's sshd jail with
-# growing bans, sshd_config.d/50-hardening.conf, sysctl, and the nftables
-# default-drop firewall. Login methods are not touched. Podman, the mc
-# user, and Quadlet units are out of scope.
+# Reproduces the base hardening: packages, unattended-upgrades with no
+# automatic reboot, fail2ban's sshd jail with growing bans,
+# sshd_config.d/50-hardening.conf, sysctl, and the nftables default-drop
+# firewall. Pass 2 (ops/harden-extra.sh) adds a later sysctl file, a module
+# blacklist, needrestart in list-only mode, audit rules, and an sshd drop-in
+# behind the same kind of revert timer as the firewall. Login methods, the
+# SSH port, and firewall policy are not changed by that drop-in. Podman, the
+# mc user, and Quadlet units are out of scope.
 #
 #   sudo ops/bootstrap-host.sh --dry-run
 #   sudo ops/bootstrap-host.sh
 #   # from a new SSH session, before the revert timer fires:
 #   sudo ops/bootstrap-host.sh --confirm-firewall
+#   sudo ops/bootstrap-host.sh --confirm-ssh
 #
 # See ops/README.md. Modeled on KevinTCoughlin/cs-server ops/bootstrap-vps.sh
 # where the same idea applies (dry-run, re-runnable file installs, nftables
@@ -20,6 +24,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DRY_RUN=0
 CONFIRM_FIREWALL=0
+CONFIRM_SSH=0
+SKIP_SSH=0
+ALLOW_USERS=""
 JAVA_PORT="${MC_JAVA_PORT:-25565}"
 BEDROCK_PORT="${MC_BEDROCK_PORT:-19132}"
 REVERT_AFTER="${MC_FW_REVERT_AFTER:-5min}"
@@ -49,6 +56,11 @@ Options:
   --dry-run           Print what would be done; change nothing
   --confirm-firewall  Stop fw-revert.timer after a new SSH session works,
                       and only if /etc/nftables.conf matches this script
+  --confirm-ssh       Stop harden-ssh-revert.timer after a new SSH session
+                      works, and only if the pass-2 sshd drop-in matches
+  --skip-ssh          Do not install the pass-2 sshd drop-in
+  --allow-users LIST  Optional AllowUsers value for that drop-in.
+                      Example: --allow-users "root mc"
   --help              Show this help
 
 The firewall load is armed with a revert timer first (default 5 minutes):
@@ -57,9 +69,16 @@ Open a new SSH session, then stop that timer. Closing the session that ran
 this script is not confirmation: established connections stay up even when
 new ones are dropped.
 
+The pass-2 sshd drop-in (ops/harden-extra.sh) uses the same idea: arm
+harden-ssh-revert, reload sshd, and confirm from a new session with
+--confirm-ssh. Repeat --allow-users on that command when you set one.
+That drop-in does not change login methods, the SSH port, or firewall rules.
+
 This script does not change PermitRootLogin, PasswordAuthentication, or any
-other login method. Those stay in whatever drop-in already owns them
-(on mc-dev, 99-ctrl.conf). It does not install Podman or write RCON passwords.
+other login method, and it refuses to install a hardening file that sets
+them. sshd keeps the first value it reads. An earlier drop-in that allows
+only keys wins over a later provider file that still allows passwords.
+It does not install Podman or write RCON passwords.
 
 Environment:
   MC_SSH_PORT         SSH port to allow (default: the port sshd is using, else 22)
@@ -78,6 +97,17 @@ parse_args() {
                 ;;
             --confirm-firewall)
                 CONFIRM_FIREWALL=1
+                ;;
+            --confirm-ssh)
+                CONFIRM_SSH=1
+                ;;
+            --skip-ssh)
+                SKIP_SSH=1
+                ;;
+            --allow-users)
+                shift
+                [[ $# -gt 0 ]] || log_error "--allow-users needs a value"
+                ALLOW_USERS="$1"
                 ;;
             --help|-h)
                 usage
@@ -232,17 +262,35 @@ apt_install_packages() {
 }
 
 configure_upgrades() {
+    local drop_src drop_dest drop_changed=0
     install_if_changed "$(ops_path apt/20auto-upgrades)" /etc/apt/apt.conf.d/20auto-upgrades 644
     install_if_changed "$(ops_path apt/52unattended-upgrades-local)" /etc/apt/apt.conf.d/52unattended-upgrades-local 644
+    # Stock apt-daily-upgrade is ~06:00 plus up to an hour, after the
+    # 02:15 idle-reboot window. Pin it to 01:20 PT so a kernel update can
+    # reboot the same night, still clear of backup, offsite, and updaters.
+    drop_src="$(ops_path apt/mc-before-idle-reboot.conf)"
+    drop_dest=/etc/systemd/system/apt-daily-upgrade.timer.d/mc-before-idle-reboot.conf
+    if [[ ! -f "$drop_dest" ]] || ! cmp -s "$drop_src" "$drop_dest"; then
+        drop_changed=1
+    fi
+    install_if_changed "$drop_src" "$drop_dest" 644
     if [[ "$DRY_RUN" == "1" ]]; then
         log_info "would enable apt-daily.timer and apt-daily-upgrade.timer (no automatic reboot)"
+        log_info "would pin apt-daily-upgrade.timer to 01:20 America/Los_Angeles"
         return 0
     fi
     if systemctl cat apt-daily.timer >/dev/null 2>&1; then
         systemctl enable --now apt-daily.timer
     fi
     if systemctl cat apt-daily-upgrade.timer >/dev/null 2>&1; then
+        systemctl daemon-reload
         systemctl enable --now apt-daily-upgrade.timer
+        if [[ "$drop_changed" -eq 1 ]]; then
+            systemctl restart apt-daily-upgrade.timer ||
+                log_warn "Could not restart apt-daily-upgrade.timer. The 01:20 PT pin is installed and applies on the next daemon-reload."
+        fi
+    else
+        log_warn "apt-daily-upgrade.timer is not installed. The 01:20 PT pin is on disk for when the unit appears."
     fi
     log_info "Unattended upgrades install packages and do not reboot"
 }
@@ -609,15 +657,81 @@ print_plan() {
         log_info "SSH port: ${SSH_PORT}"
     fi
     log_info "Packages: ${PACKAGES[*]}"
-    log_info "Unattended upgrades: periodic update and upgrade, Automatic-Reboot false (no automatic reboot)"
+    log_info "Unattended upgrades: periodic update and upgrade, Automatic-Reboot false (no automatic reboot). apt-daily-upgrade.timer pinned to 01:20 America/Los_Angeles so it finishes before the idle-reboot window."
     log_info "fail2ban: sshd jail, growing bans (bantime 1h, findtime 10m, bantime.increment, maxtime 1w, maxretry 5), nftables banaction, systemd backend"
     log_info "SSH: install sshd_config.d/50-hardening.conf and reload sshd if it changed. Login methods unchanged."
-    log_info "sysctl: /etc/sysctl.d/90-hardening.conf"
+    log_info "SSH pass 2: sshd_config.d/01-hardening-pass2.conf behind harden-ssh-revert (5min). Does not change the SSH port or firewall rules. Login methods unchanged."
+    log_info "sysctl: /etc/sysctl.d/90-hardening.conf and /etc/sysctl.d/95-hardening-pass2.conf"
+    log_info "Idle reboot: mc-reboot-if-idle.timer at 02:15-03:15 America/Los_Angeles, after the 01:20 upgrade pin and before mc-backup (03:30), mc-offsite (03:45), and the 04:05-07:55 updater window."
     log_info "Firewall: nftables inet filter, policy drop. Allow ${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp. No flush ruleset."
     log_info "Firewall apply: arm fw-revert for ${REVERT_AFTER} (systemd-run --unit=fw-revert --on-active=${REVERT_AFTER}) before nft -f."
     log_info "Confirm from a new SSH session: systemctl stop fw-revert.timer, or re-run with --confirm-firewall."
     log_info "Does not install Podman, the mc user, or Quadlet units."
     log_info "Does not read or write RCON passwords."
+}
+
+extra_hardening() {
+    local -a cmd
+    cmd=("$SCRIPT_DIR/harden-extra.sh")
+    if [[ "$DRY_RUN" == "1" ]]; then
+        cmd+=(--dry-run)
+    fi
+    if [[ "$CONFIRM_SSH" == "1" && "$DRY_RUN" != "1" ]]; then
+        cmd+=(--confirm-ssh)
+    elif [[ "$SKIP_SSH" == "1" ]]; then
+        cmd+=(--skip-ssh)
+    fi
+    if [[ -n "$ALLOW_USERS" ]]; then
+        cmd+=(--allow-users "$ALLOW_USERS")
+    fi
+    "${cmd[@]}"
+}
+
+install_idle_reboot() {
+    local home unit_changed=0
+    local service_dest=/etc/systemd/system/mc-reboot-if-idle.service
+    local timer_dest=/etc/systemd/system/mc-reboot-if-idle.timer
+    if [[ "$DRY_RUN" == "1" ]]; then
+        log_info "would install /usr/local/sbin/mc-reboot-if-idle and /usr/local/sbin/as-mc"
+        log_info "would install ~mc/.local/bin/mc-players and mc-rcon when user mc exists"
+        log_info "would enable mc-reboot-if-idle.timer"
+        return 0
+    fi
+    install_if_changed "$(ops_path reboot/mc-reboot-if-idle)" /usr/local/sbin/mc-reboot-if-idle 755
+    install_if_changed "$(ops_path reboot/as-mc)" /usr/local/sbin/as-mc 755
+    if ! id mc >/dev/null 2>&1; then
+        log_warn "user mc does not exist. Installed the sbin scripts. The idle-reboot timer stays disabled until that user exists."
+        return 0
+    fi
+    home="$(getent passwd mc | cut -d: -f6)"
+    if [[ -z "$home" || ! -d "$home" ]]; then
+        log_warn "user mc has no home directory. The idle-reboot timer stays disabled."
+        return 0
+    fi
+    install -d -m 755 -o mc -g mc "${home}/.local" "${home}/.local/bin"
+    install -m 755 -o mc -g mc "$(ops_path reboot/mc-players)" "${home}/.local/bin/mc-players"
+    install -m 755 -o mc -g mc "$(ops_path reboot/mc-rcon)" "${home}/.local/bin/mc-rcon"
+    log_info "installed ${home}/.local/bin/mc-players and mc-rcon"
+    if [[ ! -e "${home}/.config/minecraft-dev/rcon.env" ]]; then
+        install -d -m 700 -o mc -g mc "${home}/.config/minecraft-dev"
+        install -m 600 -o mc -g mc "$(ops_path reboot/rcon.env.example)" "${home}/.config/minecraft-dev/rcon.env.example"
+        log_info "installed rcon.env.example. Copy it to rcon.env mode 0600. Do not commit that file."
+    fi
+    if [[ ! -f "$service_dest" ]] || ! cmp -s "$(ops_path reboot/systemd/mc-reboot-if-idle.service)" "$service_dest"; then
+        unit_changed=1
+    fi
+    if [[ ! -f "$timer_dest" ]] || ! cmp -s "$(ops_path reboot/systemd/mc-reboot-if-idle.timer)" "$timer_dest"; then
+        unit_changed=1
+    fi
+    install_if_changed "$(ops_path reboot/systemd/mc-reboot-if-idle.service)" "$service_dest" 644
+    install_if_changed "$(ops_path reboot/systemd/mc-reboot-if-idle.timer)" "$timer_dest" 644
+    if [[ "$unit_changed" -eq 1 ]] || ! systemctl is-enabled --quiet mc-reboot-if-idle.timer; then
+        systemctl daemon-reload
+        systemctl enable --now mc-reboot-if-idle.timer
+        log_info "enabled mc-reboot-if-idle.timer"
+    else
+        log_info "mc-reboot-if-idle.timer already enabled"
+    fi
 }
 
 main() {
@@ -631,13 +745,23 @@ main() {
         if [[ "$CONFIRM_FIREWALL" == "1" ]]; then
             confirm_firewall
         fi
+        if [[ "$CONFIRM_SSH" == "1" ]]; then
+            log_info "would stop harden-ssh-revert.timer if the pass-2 sshd drop-in matches"
+        fi
+        extra_hardening
+        install_idle_reboot
         log_info "Dry run: nothing was changed"
         exit 0
     fi
     require_root
     check_os
-    if [[ "$CONFIRM_FIREWALL" == "1" ]]; then
-        confirm_firewall
+    if [[ "$CONFIRM_FIREWALL" == "1" || "$CONFIRM_SSH" == "1" ]]; then
+        if [[ "$CONFIRM_FIREWALL" == "1" ]]; then
+            confirm_firewall
+        fi
+        if [[ "$CONFIRM_SSH" == "1" ]]; then
+            extra_hardening
+        fi
         exit 0
     fi
     apt_install_packages
@@ -646,6 +770,8 @@ main() {
     install_ssh_hardening
     configure_sysctl
     apply_firewall
+    extra_hardening
+    install_idle_reboot
     log_info "Host hardening bootstrap finished."
 }
 

@@ -23,7 +23,10 @@ sudo ops/bootstrap-host.sh             # apply
 | Unattended upgrades | Daily package-list update and upgrade. `Automatic-Reboot` is `false`, so a kernel update never reboots the host on its own. |
 | fail2ban | `jail.d/50-bantime.conf`: bans start at 1 hour, grow for repeat offenders, and cap at 1 week. The sshd jail allows 5 retries. Debian 13's packaged `jail.d/defaults-debian.conf` already sets the nftables ban action, the systemd backend, and `journalmatch` for `ssh.service`. The script installs `jail.d/51-sshd.conf` only when that packaged file does not. |
 | SSH | `sshd_config.d/50-hardening.conf` (X11 off, shorter grace time, `MaxAuthTries 4`, startup limit, client-alive checks). sshd is reloaded, not restarted, and only after `sshd -t` succeeds. |
-| sysctl | `/etc/sysctl.d/90-hardening.conf` (redirects off, syncookies, ptrace scope, BPF JIT hardening). |
+| SSH pass 2 | `sshd_config.d/01-hardening-pass2.conf` (verbose logging, no SHA-1 MACs, optional `AllowUsers`). Applied by `ops/harden-extra.sh` behind `harden-ssh-revert` for 5 minutes. Confirm from a new session with `--confirm-ssh`. |
+| sysctl | `/etc/sysctl.d/90-hardening.conf` (redirects off, syncookies, ptrace scope, BPF JIT hardening) and `/etc/sysctl.d/95-hardening-pass2.conf` (read after it). `kernel.sysrq` and martian logging stay commented. |
+| Modules, needrestart, audit | Module blacklist, needrestart in list-only mode, an apt hook that sets `/var/run/reboot-required` without restarting services, and a small audit rule set. |
+| Idle reboot | `mc-reboot-if-idle.timer` at 02:15-03:15 PT, only when a reboot is flagged and nobody is online. `apt-daily-upgrade.timer` is pinned to 01:20 PT so that window is after package upgrades. |
 | nftables | `/etc/nftables.conf`. Inbound policy is drop. Allowed: SSH, Minecraft Java `25565/tcp`, Bedrock/Geyser `19132/udp` and `19132/tcp`. The file replaces only `table inet filter` and does not flush the ruleset, so fail2ban's table is left in place. |
 
 On a fresh image, upgrade the base system once before the first run (`apt-get update && apt-get full-upgrade`). The bootstrap does not full-upgrade on later runs.
@@ -32,10 +35,41 @@ Set the hostname and timezone yourself. mc-dev uses hostname `mc-dev` and `Ameri
 
 ## What it does not change
 
-- SSH login methods. `PermitRootLogin` and `PasswordAuthentication` stay in the drop-in that already owns them (on mc-dev, `99-ctrl.conf`). This script refuses to install a hardening file that sets those directives.
-- Podman, the `mc` user, linger, and Quadlet units.
-- RCON passwords. The password lives only in the host env file (`~mc/.config/minecraft-dev/rcon.env`, mode `0600`). Do not commit that file.
-- The provider console is the way back in if a firewall change still blocks SSH after the revert timer fires.
+- SSH login methods. This script does not set `PermitRootLogin`, `PasswordAuthentication`, or the other authentication directives, and it refuses to install a hardening file that does. sshd keeps the first value it reads. Drop-ins in `sshd_config.d` are read in lexical order, so an earlier file that allows only keys wins over a later provider file that still allows passwords. Leaving those directives out of this repo does not keep password login available.
+- The SSH port and the firewall rules. Pass 2 does not write either. The firewall step still installs `ops/firewall/nftables.conf` and nothing else.
+- Podman, the `mc` user, linger, and Quadlet units. The idle-reboot timer is enabled only when the `mc` user already exists.
+- RCON passwords. `mc-rcon` reads `~mc/.config/minecraft-dev/rcon.env` (or `--env-file` / `MC_RCON_ENV`) and refuses a file that is group or world readable. `ops/reboot/rcon.env.example` is the template. Do not commit the filled-in file.
+- Off-box backups. See [`ops/offsite/README.md`](offsite/README.md). `mc-offsite` replaces the older `mc-r2-upload` path. The default target is `none`, which logs one line and exits 0.
+- The provider console is the way back in if a firewall or sshd change still blocks SSH after the revert timer fires.
+
+## SSH pass 2
+
+`ops/harden-extra.sh` installs the pass-2 files. `ops/bootstrap-host.sh` calls it after the base steps. `--skip-ssh` skips only the sshd drop-in. `--allow-users "root mc"` fills in `AllowUsers`; omit it and that line is left out. The listed names have to exist, one of them has to be the user running the script, and at least one has to have an `authorized_keys` file.
+
+The drop-in is loaded like the firewall:
+
+1. `sshd -t` must accept the file.
+2. A transient timer, `harden-ssh-revert`, restores `sshd_config.d` after 5 minutes (`HARDEN_REVERT_AFTER`, minimum 30 seconds).
+3. sshd is reloaded, not restarted.
+4. From a **new** session, before the timer fires:
+
+```bash
+sudo ops/bootstrap-host.sh --confirm-ssh
+# or, when AllowUsers was set, repeat the same list:
+sudo ops/bootstrap-host.sh --confirm-ssh --allow-users "root mc"
+```
+
+`--confirm-ssh` stops the timer only when the installed drop-in matches what this script would write.
+
+## Idle reboot
+
+Unattended upgrades do not reboot the host (`Automatic-Reboot` is `false`). `needrestart-reboot-flag` writes `/var/run/reboot-required` when the kernel or a process that cannot be restarted without disturbing the game servers needs a reboot. It does not restart anything itself.
+
+`mc-reboot-if-idle.timer` then checks at 02:15, 02:35, 02:55, and 03:15 PT. Those are four calendar entries. A range such as `02..03:15/20` also fires at 03:35 and 03:55, on top of `mc-backup` and `mc-offsite`. It reboots only when that flag is set, the shared maintenance lock is free, no SSH session is open, and (when a game service is active) RCON reports zero players. A player count that cannot be read blocks the reboot. `mc-players` calls `mc-rcon`. Debian's `who` includes non-interactive SSH sessions, so an automation login during the window skips the reboot.
+
+Stock `apt-daily-upgrade.timer` runs around 06:00 plus up to 60 minutes, which is **after** 02:15, so a kernel update would wait until the next night. The bootstrap installs `apt-daily-upgrade.timer.d/mc-before-idle-reboot.conf` to pin that timer to 01:20 PT with 5 minutes of jitter. That is before the idle-reboot window and clear of `mc-backup` (03:30), `mc-offsite` (03:45), and the 04:05-07:55 updater window. The reboot script also takes the shared maintenance lock and does nothing when another job holds it. `Persistent=false` on the reboot timer means a missed window does not reboot later in the day.
+
+`kernel.sysrq=0` and martian logging are commented in the pass-2 sysctl file. They are not applied from this repo.
 
 ## Firewall changes over SSH
 
@@ -79,4 +113,4 @@ If `/etc/nftables.conf` already matches and `table inet filter` is loaded, the s
 tests/bootstrap-host.sh
 ```
 
-That runs `bash -n`, `shellcheck` when it is installed, `--dry-run`, and checks the rendered firewall against `ops/firewall/nftables.conf`. It does not need root and does not change the system. CI runs it on the script-portability job and shellchecks `ops/bootstrap-host.sh` on the build job.
+That runs `bash -n`, `shellcheck` when it is installed, `--dry-run`, and checks the rendered firewall against `ops/firewall/nftables.conf`. `tests/ops-host.sh` covers the pass-2 script, idle reboot, `mc-rcon`, and `mc-offsite`. Neither test needs root or changes the system. CI runs both on the script-portability job and shellchecks every shell script under `ops/` on the build job.

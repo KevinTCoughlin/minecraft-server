@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Hardening pass 2 (2026-12). Named 01- so sshd reads it before 50-* and a
+# provider 99-ctrl.conf (sshd keeps the first value it reads). It does not
+# touch login methods (PermitRootLogin, PasswordAuthentication, ...).
+# The AllowUsers placeholder is filled in by harden-extra.sh from --allow-users; the
+# line is dropped when no users are given.
+# Rollback: delete this file, then `sshd -t && systemctl reload ssh`.
+LogLevel VERBOSE
+TCPKeepAlive no
+PermitUserEnvironment no
+AllowUsers __ALLOW_USERS__
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-512,hmac-sha2-256,umac-128@openssh.com

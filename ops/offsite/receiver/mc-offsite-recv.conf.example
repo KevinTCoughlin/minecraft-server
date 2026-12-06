@@ -1,0 +1,10 @@
+# /etc/mc-offsite-recv.conf (root-owned, 0644). Every line is optional.
+# 3 daily + 2 weekly fits a small disk. The sender's R2 default is 7 and 4;
+# raise these on a receiver that has the room. Hardlinks mean a weekly copy
+# costs no extra space until the daily is pruned.
+DIR=/var/backups/mc-offsite
+DAILY_KEEP=3
+WEEKLY_KEEP=2
+MIN_FREE_GB=6        # never let an upload leave less than this free on the disk
+MAX_TOTAL_GB=8       # cap on archives held (daily + weekly, hardlinks counted once)
+MAX_ARCHIVE_GB=4     # refuse a single archive bigger than this

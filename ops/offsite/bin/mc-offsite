@@ -1,0 +1,252 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Off-box copy of the newest daily backup. Runs as the rootless user (mc) after
+# mc-backup (timer: mc-offsite.timer, 03:45 PT) and after the idle-reboot window.
+# Replaces the older mc-r2-upload path: the r2 target keeps the same bucket
+# layout (daily/, weekly/, .sha256 sidecars). Pluggable target:
+#
+#   OFFSITE_TARGET=none   (default) log one line and exit 0
+#   OFFSITE_TARGET=ssh    push to a host running mc-offsite-recv (restricted key,
+#                         the host enforces free-space/quota guards and retention)
+#   OFFSITE_TARGET=r2     Cloudflare R2 (or any S3-compatible bucket) through rclone
+#
+#   mc-offsite              upload the newest daily backup
+#   mc-offsite --check      test the configuration and connection, upload nothing
+#   mc-offsite --status     show the last result
+#
+# Config: ~/.config/mc-offsite/offsite.env (mode 0600), plus r2.env for R2.
+# Variables already set in the environment win over the file.
+# The maintenance lock is held only while the archive is picked and pinned (so a
+# running backup/update finishes first); the upload itself runs unlocked so it
+# cannot make the update jobs skip their window.
+# Result: ~/.local/state/mc-offsite/last
+set -euo pipefail
+script_dir() {
+    local src dir
+    src="$1"
+    if dir="$(readlink -f "$src" 2>/dev/null)"; then
+        dirname "$dir"
+        return 0
+    fi
+    (cd "$(dirname "$src")" && pwd)
+}
+
+file_mode() {
+    local p="$1" cur
+    if cur="$(stat -c %a "$p" 2>/dev/null)"; then
+        printf '%s\n' "$cur"
+        return 0
+    fi
+    if cur="$(stat -f %OLp "$p" 2>/dev/null)"; then
+        printf '%s\n' "$cur"
+        return 0
+    fi
+    return 1
+}
+
+stamp() { date +%Y-%m-%dT%H:%M:%S%z; }
+
+SCRIPT_BIN="$(script_dir "$0")"
+# mc-lib.sh is installed beside this script and shellchecked on its own.
+# shellcheck disable=SC1091
+source "${SCRIPT_BIN}/mc-lib.sh"
+
+CONF_DIR="${MC_OFFSITE_CONF_DIR:-${HOME}/.config/mc-offsite}"
+STATE="${HOME}/.local/state/mc-offsite"
+mkdir -p "${STATE}"; chmod 700 "${STATE}"
+
+mode=upload
+case "${1:-}" in
+    "") ;;
+    --check) mode=check ;;
+    --status) cat "${STATE}/last" 2>/dev/null || echo "never"; exit 0 ;;
+    *) echo "usage: mc-offsite [--check|--status]" >&2; exit 2 ;;
+esac
+
+# --- config: file first, then re-apply anything the caller set in the environment.
+saved=$(for v in $(compgen -v OFFSITE_ || true); do declare -p "$v"; done)
+if [[ -f "${CONF_DIR}/offsite.env" ]]; then
+    perms="$(file_mode "${CONF_DIR}/offsite.env")" || { log "FAIL: cannot read mode of ${CONF_DIR}/offsite.env"; exit 1; }
+    [[ "${perms}" =~ ^[0-7]00$ ]] || { log "FAIL: ${CONF_DIR}/offsite.env must not be group/world accessible (is ${perms})"; exit 1; }
+    # shellcheck disable=SC1091
+    source "${CONF_DIR}/offsite.env"
+fi
+eval "${saved}"
+
+TARGET="${OFFSITE_TARGET:-none}"
+# 7 daily + 4 weekly is the upstream default. A small receiver, or the R2
+# free tier (10 GB-month, and OFFSITE_MAX_GB defaults to 10), should use a
+# smaller pair such as 3 and 2.
+DAILY_KEEP="${OFFSITE_DAILY_KEEP:-7}"
+WEEKLY_KEEP="${OFFSITE_WEEKLY_KEEP:-4}"
+MAX_AGE_H="${OFFSITE_MAX_AGE_H:-36}"
+ENCRYPT="${OFFSITE_ENCRYPT:-none}"
+PASSFILE="${OFFSITE_PASSPHRASE_FILE:-${CONF_DIR}/passphrase}"
+STAGE="${STATE}/stage"
+
+fail() { log "FAIL: $*"; echo "FAIL ${TARGET} $(stamp) $*" > "${STATE}/last"; exit 1; }
+
+if [[ "${TARGET}" == none ]]; then
+    log "offsite: no target configured (OFFSITE_TARGET=none); nothing to do. Set one in ${CONF_DIR}/offsite.env"
+    echo "SKIP not-configured $(stamp)" > "${STATE}/last"
+    exit 0
+fi
+[[ "${TARGET}" == ssh || "${TARGET}" == r2 ]] || fail "unknown OFFSITE_TARGET '${TARGET}' (none|ssh|r2)"
+[[ "${ENCRYPT}" == none || "${ENCRYPT}" == gpg ]] || fail "unknown OFFSITE_ENCRYPT '${ENCRYPT}' (none|gpg)"
+[[ "${DAILY_KEEP}" =~ ^[1-9][0-9]*$ && "${WEEKLY_KEEP}" =~ ^[0-9]+$ ]] || fail "retention values must be numbers (daily >= 1)"
+if [[ "${ENCRYPT}" == gpg ]]; then
+    [[ -r "${PASSFILE}" ]] || fail "OFFSITE_ENCRYPT=gpg but ${PASSFILE} is missing"
+    command -v gpg >/dev/null || fail "gpg not installed"
+fi
+
+# --- target: ssh --------------------------------------------------------------
+ssh_setup() {
+    local host="${OFFSITE_SSH_HOST:-}"
+    [[ -n "${host}" ]] || fail "OFFSITE_SSH_HOST is not set"
+    local key="${OFFSITE_SSH_KEY:-${CONF_DIR}/id_ed25519}"
+    local kh="${OFFSITE_SSH_KNOWN_HOSTS:-${CONF_DIR}/known_hosts}"
+    [[ -r "${key}" ]] || fail "ssh key ${key} missing"
+    [[ -r "${kh}" ]] || fail "known_hosts ${kh} missing (pin the host key; see README)"
+    SSH=(ssh -i "${key}" -o IdentitiesOnly=yes -o BatchMode=yes -o PasswordAuthentication=no
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${kh}"
+        -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=6
+        -p "${OFFSITE_SSH_PORT:-22}" "${OFFSITE_SSH_USER:-mcbackup}@${host}")
+}
+
+# --- target: r2 ---------------------------------------------------------------
+r2_setup() {
+    command -v rclone >/dev/null || fail "rclone not installed"
+    command -v jq >/dev/null || fail "jq not installed"
+    if [[ -n "${OFFSITE_RCLONE_REMOTE:-}" ]]; then
+        REMOTE="${OFFSITE_RCLONE_REMOTE}"   # advanced/tests: any rclone path, e.g. /tmp/x or other:bucket
+    else
+        local envf="${OFFSITE_R2_ENV_FILE:-${CONF_DIR}/r2.env}" env_mode
+        [[ -r "${envf}" ]] || fail "R2 credentials file ${envf} missing"
+        env_mode="$(file_mode "${envf}")" || fail "cannot read mode of ${envf}"
+        [[ "${env_mode}" =~ ^[0-7]00$ ]] || fail "${envf} must not be group/world accessible"
+        # shellcheck disable=SC1090
+        source "${envf}"
+        for v in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET; do
+            [[ -n "${!v:-}" ]] || fail "${v} not set in ${envf}"
+        done
+        export RCLONE_S3_PROVIDER=Cloudflare
+        export RCLONE_S3_ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+        export RCLONE_S3_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
+        export RCLONE_S3_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
+        export RCLONE_S3_NO_CHECK_BUCKET=true   # the token is bucket-scoped; it cannot create buckets
+        REMOTE=":s3:${R2_BUCKET}${R2_PREFIX:+/${R2_PREFIX%/}}"
+    fi
+    MAX_GB="${OFFSITE_MAX_GB:-10}"   # R2 free tier is 10 GB-month; 7+4 copies of a 1 GB archive exceed it
+}
+rc() { RCLONE_CONFIG=/dev/null rclone --retries 3 --low-level-retries 5 "$@"; }
+
+if [[ "${TARGET}" == ssh ]]; then ssh_setup; else r2_setup; fi
+
+if [[ "${mode}" == check ]]; then
+    if [[ "${TARGET}" == ssh ]]; then
+        out=$("${SSH[@]}" status) || fail "ssh to receiver failed"
+        log "check ok (ssh): ${out}"
+    else
+        rc lsf "${REMOTE}/" >/dev/null || fail "cannot list ${REMOTE}"
+        log "check ok (r2): can list ${REMOTE}"
+    fi
+    exit 0
+fi
+
+# 1. Wait (up to 25 min) for the maintenance lock, pick the newest finished daily, pin it.
+rm -rf "${STAGE:?}"; mkdir -p "${STAGE}"
+trap 'rm -rf "${STAGE:?}"' EXIT
+mkdir -p "$(dirname "${MC_LOCK}")"
+exec 9>>"${MC_LOCK}"
+flock -w 1500 9 || fail "maintenance lock busy for 25 min"
+src=""
+newest_mtime=0
+shopt -s nullglob
+for candidate in "${MC_BACKUP_DIR}"/daily-*.tar.zst; do
+    mtime="$(stat -c %Y "${candidate}")"
+    if ((mtime > newest_mtime)); then
+        newest_mtime=$mtime
+        src=$candidate
+    fi
+done
+shopt -u nullglob
+[[ -n "${src}" ]] || fail "no daily backup in ${MC_BACKUP_DIR}"
+age_h=$(( ($(date +%s) - $(stat -c %Y "${src}")) / 3600 ))
+((age_h <= MAX_AGE_H)) || fail "newest backup $(basename "${src}") is ${age_h}h old (> ${MAX_AGE_H}h); not uploading a stale one"
+name=$(basename "${src}")
+ln -f "${src}" "${STAGE}/${name}"   # hardlink: survives mc-backup's prune while uploading
+flock -u 9; exec 9>&-
+
+# 2. Optional encryption (symmetric gpg, AES256; key file stays on this box).
+file="${name}"
+if [[ "${ENCRYPT}" == gpg ]]; then
+    avail=$(df -B1 --output=avail "${STAGE}" | tail -1)
+    (( avail > $(stat -c %s "${STAGE}/${name}") * 12 / 10 )) || fail "not enough local free space to encrypt"
+    gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "${PASSFILE}" \
+        --symmetric --cipher-algo AES256 --compress-algo none -o "${STAGE}/${name}.gpg" "${STAGE}/${name}"
+    rm -f "${STAGE}/${name}"
+    file="${name}.gpg"
+fi
+size=$(stat -c %s "${STAGE}/${file}")
+sha=$(sha256sum "${STAGE}/${file}" | cut -d' ' -f1)
+log "offsite(${TARGET}): sending ${file} ($(numfmt --to=iec "${size}"), sha256 ${sha:0:12}...)"
+
+if [[ "${TARGET}" == ssh ]]; then
+    # 3a. One stream; the receiver checks free space/quota first, then the sha256, then applies retention.
+    # The receiver's retention is in /etc/mc-offsite-recv.conf (OFFSITE_*_KEEP here applies to r2 only).
+    out=$("${SSH[@]}" "put ${file} ${size} ${sha}" < "${STAGE}/${file}") || { log "${out}"; fail "receiver refused or transfer failed: $(tail -1 <<<"${out}")"; }
+    log "${out//$'\n'/; }"
+    final=$(tail -1 <<<"${out}")
+    [[ "${final}" == OK* ]] || fail "unexpected receiver reply: ${final}"
+    echo "OK ${TARGET} ${file} $(stamp) size=${size} sha256=${sha} ${final#OK }" > "${STATE}/last"
+    log "done: ${final}"
+    exit 0
+fi
+
+# 3b. R2: guard on bucket size, upload, verify size, sidecar checksum, weekly copy, retention.
+used=$(rc size "${REMOTE}" --json | jq -r '.bytes // 0')
+if (( MAX_GB > 0 && used + size > MAX_GB * 1024 * 1024 * 1024 )); then
+    fail "bucket holds $((used / 1048576)) MiB; adding $((size / 1048576)) MiB would pass the ${MAX_GB} GiB cap (OFFSITE_MAX_GB)"
+fi
+echo "${sha}  ${file}" > "${STAGE}/${file}.sha256"
+rc copyto "${STAGE}/${file}" "${REMOTE}/daily/${file}" --s3-chunk-size 32M --s3-upload-concurrency 2 \
+    --bwlimit "${OFFSITE_BWLIMIT:-0}" --stats-one-line -v 2>&1 | tail -3 || true
+rc copyto "${STAGE}/${file}.sha256" "${REMOTE}/daily/${file}.sha256"
+remote_size=$(rc lsjson "${REMOTE}/daily/${file}" | jq -r '.[0].Size // empty')
+[[ "${remote_size}" == "${size}" ]] || fail "remote size '${remote_size}' != local ${size} for ${file}"
+if [[ "${OFFSITE_VERIFY_DOWNLOAD:-0}" == 1 ]]; then
+    got=$(rc cat "${REMOTE}/daily/${file}" | sha256sum | cut -d' ' -f1)
+    [[ "${got}" == "${sha}" ]] || fail "download check: sha256 ${got} != ${sha}"
+    log "download check ok"
+fi
+log "uploaded and size-verified daily/${file}"
+
+newest_weekly=$(rc lsf "${REMOTE}/weekly/" 2>/dev/null | grep -E '\.tar\.zst(\.gpg)?$' | sort | tail -1 || true)
+make_weekly=1
+if [[ -n "${newest_weekly}" ]]; then
+    d=${newest_weekly#daily-}; d=${d:0:8}; n=${file#daily-}; n=${n:0:8}
+    if (( ($(date -d "${n}" +%s) - $(date -d "${d}" +%s)) < 6 * 86400 )); then make_weekly=0; fi
+fi
+if ((make_weekly)); then
+    rc copyto "${REMOTE}/daily/${file}" "${REMOTE}/weekly/${file}"
+    rc copyto "${REMOTE}/daily/${file}.sha256" "${REMOTE}/weekly/${file}.sha256"
+    log "weekly copy weekly/${file}"
+fi
+
+prune() {
+    local dir=$1 keep=$2 f
+    local -a old
+    mapfile -t old < <(rc lsf "${REMOTE}/${dir}/" 2>/dev/null | grep -E '\.tar\.zst(\.gpg)?$' | sort -r | tail -n +$((keep + 1)))
+    for f in "${old[@]}"; do
+        [[ -n "${f}" ]] || continue
+        rc deletefile "${REMOTE}/${dir}/${f}"
+        rc deletefile "${REMOTE}/${dir}/${f}.sha256" 2>/dev/null || true
+        log "pruned ${dir}/${f}"
+    done
+}
+prune daily "${DAILY_KEEP}"
+prune weekly "${WEEKLY_KEEP}"
+
+now=$(rc size "${REMOTE}" --json | jq -r '"\(.count) objects, \(.bytes) bytes"')
+echo "OK ${TARGET} ${file} $(stamp) size=${size} sha256=${sha} bucket=${now}" > "${STATE}/last"
+log "done; bucket now ${now}"
