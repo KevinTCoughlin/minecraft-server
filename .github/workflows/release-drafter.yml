@@ -5,7 +5,11 @@ on:
     branches:
       - master
       - main
-  pull_request_target:
+  # pull_request, not pull_request_target: GitHub blocks pull_request_target on
+  # public repositories by default (startup_failure since 2026-12-03). The
+  # permissions below apply to same-repo and Dependabot PRs; a fork PR gets a
+  # read-only token, so the job skips it.
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:
@@ -14,6 +18,9 @@ permissions:
 
 jobs:
   update_release_draft:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
