@@ -57,7 +57,11 @@ data class PlayerStats(
  *
  * @property config The game configuration to use for all sessions.
  */
-class GameManager(private val config: GameConfig = GameConfig()) {
+class GameManager(
+    private val config: GameConfig = GameConfig(),
+    // A fresh shoe per game; tests pass a stacked one.
+    private val newDeck: () -> Deck = { Deck(config.numberOfDecks, config.reshuffleThreshold) }
+) {
 
     private val activeSessions = ConcurrentHashMap<UUID, GameSession>()
     private val playerStats = ConcurrentHashMap<UUID, PlayerStats>()
@@ -75,7 +79,7 @@ class GameManager(private val config: GameConfig = GameConfig()) {
      * @return The newly created game session.
      */
     fun startGame(playerId: UUID): GameSession =
-        GameSession(playerId, config).also { activeSessions[playerId] = it }
+        GameSession(playerId, config, newDeck()).also { activeSessions[playerId] = it }
 
     /**
      * Gets the active session for a player, if one exists.
@@ -92,10 +96,14 @@ class GameManager(private val config: GameConfig = GameConfig()) {
      */
     operator fun contains(playerId: UUID): Boolean = activeSessions.containsKey(playerId)
 
-    /** Result of ending a game, containing the outcome and current win streak. */
+    /**
+     * Result of ending a game: the first hand's outcome, the win streak after
+     * every hand was recorded, and each hand's outcome (more than one after a split).
+     */
     data class GameEndResult(
         val result: GameResult,
-        val winStreak: Int
+        val winStreak: Int,
+        val results: List<GameResult> = listOf(result)
     )
 
     /**
@@ -106,13 +114,30 @@ class GameManager(private val config: GameConfig = GameConfig()) {
      */
     fun endGame(playerId: UUID): GameEndResult? {
         val session = activeSessions.remove(playerId) ?: return null
-        val result = session.result ?: return null
-        val winStreak = getStats(playerId).recordResult(result)
-        return GameEndResult(result, winStreak)
+        val stats = getStats(playerId)
+        val results = session.handResults.map { it.result }
+        if (results.isEmpty()) {
+            // Abandoned mid-hand (a new /deal): a loss, or restarting dodged
+            // every bad hand and farmed the server-wide win-streak broadcast.
+            stats.recordResult(GameResult.DEALER_WIN)
+            return null
+        }
+        // Every hand of a split counts, not just the first.
+        var winStreak = 0
+        for (result in results) winStreak = stats.recordResult(result)
+        return GameEndResult(results.first(), winStreak, results)
     }
 
-    /** Removes an active game without recording a result. */
-    fun cancelGame(playerId: UUID): Boolean = activeSessions.remove(playerId) != null
+    /**
+     * Removes an active game without announcing anything. A hand still in
+     * progress counts as a loss, as with [endGame], so leaving mid-hand can't
+     * protect a streak.
+     */
+    fun cancelGame(playerId: UUID): Boolean {
+        val session = activeSessions.remove(playerId) ?: return false
+        if (!session.isFinished) getStats(playerId).recordResult(GameResult.DEALER_WIN)
+        return true
+    }
 
     /**
      * Gets the statistics for a player, creating them if necessary.

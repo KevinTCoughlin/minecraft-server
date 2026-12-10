@@ -262,8 +262,10 @@ class GameSession(
         // Insert new hand after current
         playerHands.add(currentHandIndex + 1, newHand)
 
-        // Auto-stand on split aces if hitting not allowed
-        if (isAces && !config.allowHitSplitAces) {
+        // Auto-stand on split aces if hitting not allowed, unless the hand is
+        // another pair of aces that may be split again: auto-standing first
+        // made allow-resplit-aces unreachable.
+        if (isAces && !config.allowHitSplitAces && !canSplit()) {
             advanceToNextHandOrDealer()
         }
 
@@ -292,7 +294,7 @@ class GameSession(
     private fun advanceToNextHandOrDealer() {
         if (currentHandIndex < playerHands.size - 1) {
             currentHandIndex++
-            if (playerHand.isSplitAces && !config.allowHitSplitAces && playerHand.size >= 2) {
+            if (playerHand.isSplitAces && !config.allowHitSplitAces && playerHand.size >= 2 && !canSplit()) {
                 advanceToNextHandOrDealer()
             }
             return

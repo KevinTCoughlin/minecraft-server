@@ -257,14 +257,14 @@ class BlackjackCommand(private val plugin: BlackjackPlugin) : CommandExecutor, T
     }
 
     private fun handleGameEnd(player: Player, endResult: GameManager.GameEndResult) {
-        when (endResult.result) {
-            GameResult.PLAYER_BLACKJACK -> announcements.announceBlackjack(player)
-            GameResult.DEALER_BUST -> {
-                announcements.announceDealerBust(player)
-                announcements.announceWin(player, endResult.result)
+        // A dealer bust is one event however many hands it beat.
+        if (GameResult.DEALER_BUST in endResult.results) announcements.announceDealerBust(player)
+        for (result in endResult.results) {
+            when (result) {
+                GameResult.PLAYER_BLACKJACK -> announcements.announceBlackjack(player)
+                GameResult.DEALER_BUST, GameResult.PLAYER_WIN -> announcements.announceWin(player, result)
+                else -> Unit
             }
-            GameResult.PLAYER_WIN -> announcements.announceWin(player, endResult.result)
-            else -> Unit
         }
 
         if (endResult.winStreak > 0) {

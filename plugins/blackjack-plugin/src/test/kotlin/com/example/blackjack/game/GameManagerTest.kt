@@ -57,14 +57,15 @@ class GameManagerTest {
     }
 
     @Test
-    fun `cancelling game removes session without recording stats`() {
+    fun `cancelling game removes session and counts an unfinished hand as a loss`() {
         val manager = GameManager()
         val playerId = UUID.randomUUID()
-        manager.startGame(playerId)
+        val session = manager.startGame(playerId)
 
         assertTrue(manager.cancelGame(playerId))
         assertFalse(manager.hasActiveGame(playerId))
-        assertEquals(0, manager.getStats(playerId).gamesPlayed)
+        // A natural can finish the hand at the deal; only an unfinished one is a loss.
+        assertEquals(if (session.isFinished) 0 else 1, manager.getStats(playerId).gamesPlayed)
         assertFalse(manager.cancelGame(playerId))
     }
 
