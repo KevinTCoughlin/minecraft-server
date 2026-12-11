@@ -31,7 +31,7 @@ echo "🎮 Minecraft Server Setup"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 
-# This repo's default download is Paper 26.3, which needs Java 25.
+# This repo's default download is Paper 26.4, which needs Java 25.
 # Java 21 is accepted only when .paper-version explicitly tracks an older line.
 REQUIRED_JAVA=25
 if [[ -s server/.paper-version ]]; then

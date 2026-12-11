@@ -34,7 +34,7 @@ This project follows the [Contributor Covenant Code of Conduct](https://www.cont
 ### Prerequisites
 
 - **Java 25** (Eclipse Temurin). This release does not build or run on Java 21.
-- **Paper 26.3**. Minecraft 1.21.x users should stay on the previous release.
+- **Paper 26.4**. Minecraft 1.21.x users should stay on the previous release.
 - **Gradle 9.9.4** (wrapper included; Gradle 8 cannot run on Java 25)
 - **Git**
 
@@ -216,7 +216,7 @@ The project uses automatic formatting:
 ## Additional Resources
 
 - [PaperMC Documentation](https://docs.papermc.io/)
-- [PaperMC API Javadocs](https://jd.papermc.io/paper/26.3/)
+- [PaperMC API Javadocs](https://jd.papermc.io/paper/26.4/)
 - [Kotlin Language Guide](https://kotlinlang.org/docs/home.html)
 - [Eclipse Temurin](https://adoptium.net/)
 

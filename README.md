@@ -30,9 +30,9 @@ A config-driven PaperMC server setup with Kotlin/Java plugin development capabil
 
 ## Prerequisites
 
-This release requires **Java 25** and **Paper 26.3**. Java 21 and Minecraft 1.21.x users should stay on the previous release.
+This release requires **Java 25** and **Paper 26.4**. Java 21 and Minecraft 1.21.x users should stay on the previous release.
 
-- **Java 25** (Eclipse Temurin). Paper 26.3 does not start on Java 21.
+- **Java 25** (Eclipse Temurin). Paper 26.4 does not start on Java 21.
 - **Gradle 9.9.4** via the wrapper (`./gradlew`). Gradle 8 cannot run on Java 25.
 - **Docker & Docker Compose** (optional, for containerized deployment)
 - **Minecraft Java Edition** client (to connect)
@@ -47,7 +47,7 @@ cd minecraft-server
 # Connect to localhost:25565
 ```
 
-Requires Java 25 and Paper 26.3 (`brew install --cask temurin@25`). Java 21 / 1.21.x servers should stay on the previous release.
+Requires Java 25 and Paper 26.4 (`brew install --cask temurin@25`). Java 21 / 1.21.x servers should stay on the previous release.
 
 The management scripts support the Bash and BSD userland included with macOS;
 `update-paper.sh` uses macOS `shasum` when GNU `sha256sum` is unavailable.
@@ -156,7 +156,7 @@ MAX_RAM=4G          # Fixed heap when MEMORY is unset (host start)
 MAX_RAM_PERCENTAGE=75.0  # Heap share of the container limit when MEMORY is unset
 
 # update-paper.sh
-MC_VERSION=26.3  # Minecraft version (defaults to server/.paper-version)
+MC_VERSION=26.4  # Minecraft version (defaults to server/.paper-version)
 
 # stop.sh
 RCON_HOST=localhost
@@ -298,7 +298,7 @@ class MyPlugin : JavaPlugin() {
 ### Paper API Resources
 
 - [Paper API Documentation](https://docs.papermc.io/paper)
-- [Paper API Javadocs](https://jd.papermc.io/paper/26.3/)
+- [Paper API Javadocs](https://jd.papermc.io/paper/26.4/)
 - [Paper Development Guide](https://docs.papermc.io/paper/dev)
 
 ## Server Configuration
@@ -311,7 +311,7 @@ class MyPlugin : JavaPlugin() {
 - **bukkit.yml**: Bukkit-level settings
 - **spigot.yml**: Spigot performance tuning
 
-Paper 26.3 build 273 is the pinned server and plugin API. What that build changes, which plugins were checked, and what to retest before a future 26.4 move are in [Paper 26.4 prep](docs/paper-26.4-prep.md).
+Paper 26.4 build 62 is the pinned server and plugin API. Paper marks 26.4 ALPHA. The first 26.4 boot upgrades the world irreversibly, and every player needs a 26.4 client. The boot test, the config merge, and plugin support are in [Paper 26.4 prep](docs/paper-26.4-prep.md).
 
 ### Optional RCON (Disabled by Default)
 

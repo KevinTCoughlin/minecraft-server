@@ -133,8 +133,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            MC_VERSION=26.3
-            PAPER_BUILD=273
+            MC_VERSION=26.4
+            PAPER_BUILD=62
 
       - name: Smoke test server boot
         run: tests/docker-smoke.sh "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
@@ -210,8 +210,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            MC_VERSION=26.3
-            PAPER_BUILD=273
+            MC_VERSION=26.4
+            PAPER_BUILD=62
 
       - name: Generate SBOM
         if: github.event_name != 'pull_request'

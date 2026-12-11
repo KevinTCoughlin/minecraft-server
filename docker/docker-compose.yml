@@ -64,7 +64,7 @@ services:
     cpus: 0.5
 
   minecraft:
-    # java25 tag is Eclipse Temurin 25. Paper 26.3 does not run on the Java 21 image.
+    # java25 tag is Eclipse Temurin 25. Paper 26.4 does not run on the Java 21 image.
     # itzg/minecraft-server:java25
     image: itzg/minecraft-server:java25@sha256:dc15f05423064860968043de873316dbd0c027a7d9c8354826229d7c20dd4619
     container_name: minecraft-server
@@ -111,9 +111,9 @@ services:
     environment:
       # Server type
       TYPE: "PAPER"
-      # Paper 26.3 build 273 includes the fire-damage, potion-splash, and respawn-radius fixes.
-      VERSION: "26.3"
-      PAPER_BUILD: "273"
+      # Paper 26.4 build 62 includes the fire-damage, potion-splash, and respawn-radius fixes.
+      VERSION: "26.4"
+      PAPER_BUILD: "62"
       EULA: "TRUE"
 
       # itzg treats MEMORY as an -Xmx size. Empty keeps the percentage heap.
