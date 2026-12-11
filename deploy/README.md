@@ -17,7 +17,7 @@ It is not this directory.
 | `quadlet/minecraft-dev.container` | `~/.config/containers/systemd/` | Dev world Quadlet. `mc-server-update` rewrites its single `Image=` line. |
 | `quadlet/minecraft-dad.container` | same | Swap-only partner. Image is pinned by hand. |
 | `quadlet/minecraft-*.container.d/10-world.conf` | same | Start only the active world after boot. |
-| `systemd/*.service`, `*.timer` | `~/.config/systemd/user/` | Backup, image update, DeathBanPro update, Chunky idle, restore test. |
+| `systemd/*.service`, `*.timer` | `~/.config/systemd/user/` | Backup, image update, image prune, DeathBanPro update, Chunky idle, restore test. |
 | `bin/` | `~/.local/bin/` | Maintenance scripts. `mc-lib.sh` stays mode `0644`. |
 | `world/*.env.example` | `~/.config/mc-world/<name>.env` | Per-world settings. Copy the templates. Do not commit the copies. |
 | `host/mc` | `/usr/local/bin/mc` | Root admin kit (`mc status`, `mc world`, …). |
@@ -74,7 +74,7 @@ printf 'RCON_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0
     > ~/.config/minecraft-dev/rcon.env
 systemctl --user daemon-reload
 systemctl --user enable --now mc-server-update.timer mc-plugin-update.timer \
-    mc-backup.timer mc-chunky-idle.timer mc-restore-test.timer
+    mc-backup.timer mc-chunky-idle.timer mc-restore-test.timer mc-image-prune.timer
 ```
 
 As root, install the admin kit and the login banner:
@@ -117,11 +117,12 @@ Ops have `deathban.bypass` in DeathBanPro's defaults, so ops are not death-banne
 - Players: `mc-players` prints `humans=N`. Exit 1 means unknown, which every job treats as busy.
 - Console: `mc rcon <command>`. RCON listens on `127.0.0.1:25575` only.
 - Image updates: `mc-server-update [--dry-run|--now]`. Timer 04:15–07:55 PT every 20 minutes. Pulls `:main`, requires `org.opencontainers.image.revision` with every check run green, skips a commit message containing `[skip deploy]` or `[manual]`, requires `humans=0`, takes a `pre-update` backup, rewrites `Image=` to `repo:sha-<7>@digest`, and restarts. Healthy means the unit is active, RCON answers, and `Done (...)! For help` is in a `latest.log` written after the restart. Failure restores `~/.local/state/mc-server-update/minecraft-dev.container.prev`.
+- Image prune: `mc image-prune` (`mc-image-prune [--dry-run]`). Sundays at 08:30 PT (`Persistent=true`, up to 10 minutes of jitter), after the 02:15-07:55 PT reboot, backup, and update window. It takes the shared maintenance lock and exits 0 if another job holds it. It always runs `podman image prune -f` for dangling images and leftover build layers. A tagged image is deleted only when no container uses it (running or stopped), nothing under `~/.config/containers/systemd/` references it (the stopped `minecraft-dad` Quadlet keeps its image), it is not a `localhost/*` build, and it was created more than 14 days (336h) ago. One rollback image per repository is kept: the unused image named by `~/.local/state/mc-server-update/*.prev` when that file points at one, otherwise the newest image of that repository that no container or Quadlet references, and only if the repository still has an image in use. `--dry-run` prints each image and the space it would free, and deletes nothing. This is separate from `mc-server-update` so a rollout does not delete the image it might roll back to.
 - DeathBanPro: `mc-plugin-update [--dry-run|--now]`. The timer starts at 04:05 PT so it does not share a minute with the image updater. The script's own window is 04:15–07:55 PT, so the 04:05 pass exits until the next one. Newest non-draft release, including prereleases. The sha256 comes from the release asset digest, or from a checksums asset when the release has one. Same sha256 as the installed jar skips the restart. The old jar is stashed. The log must contain `Enabling DeathBanPro v<version>` and no enable error, or the old jar is restored.
 - The image copies its baked jars (blackjack, example, fart) into `/data/plugins` with `cp -f` on every start. Other jars (DeathBanPro, Geyser, Floodgate, Chunky) are left alone. Deleting a baked jar does not stick.
 - Backups: `mc-backup [--tag NAME]`. Timer daily at 03:30 PT (`Persistent=true`, up to 10 minutes of jitter). Pauses Chunky, then `save-off`, `save-all flush`, a zstd tar of `/data` excluding cache, libraries, versions, logs, and dumps, then `save-on`. The archive must contain `level.dat`. Seven archives are kept per prefix. Chunky stays paused until `mc-chunky-idle` sees the lock drop and `humans=0`.
 - Restore a local archive: stop the unit, move the data dir aside, `mkdir` it, `tar --zstd -xf <archive> -C <data-dir>`, then start. Paper re-downloads its caches.
-- One flock, `~/.local/state/minecraft-dev/maintenance.lock`, is shared by the update, backup, offsite pick, world swap, and idle reboot. `mc-chunky-idle` checks the lock and does not hold it.
+- One flock, `~/.local/state/minecraft-dev/maintenance.lock`, is shared by the update, backup, image prune, offsite pick, world swap, and idle reboot. `mc-chunky-idle` checks the lock and does not hold it.
 - `mc-restore-test` runs monthly on the 1st at 03:50 PT. It extracts the newest backup into a scratch directory and checks `level.dat`, region files, whitelist/ops JSON, and plugin jars. It does not touch the live world. The result is `~/.local/state/mc-restore-test/last`.
 
 Paper's build number moves with the image. The Quadlet's `Image=` line is the pin `mc-server-update` last wrote; the script replaces it.
