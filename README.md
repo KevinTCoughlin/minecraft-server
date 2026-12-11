@@ -33,7 +33,7 @@ A config-driven PaperMC server setup with Kotlin/Java plugin development capabil
 This release requires **Java 25** and **Paper 26.3**. Java 21 and Minecraft 1.21.x users should stay on the previous release.
 
 - **Java 25** (Eclipse Temurin). Paper 26.3 does not start on Java 21.
-- **Gradle 9.9.3** via the wrapper (`./gradlew`). Gradle 8 cannot run on Java 25.
+- **Gradle 9.9.4** via the wrapper (`./gradlew`). Gradle 8 cannot run on Java 25.
 - **Docker & Docker Compose** (optional, for containerized deployment)
 - **Minecraft Java Edition** client (to connect)
 
