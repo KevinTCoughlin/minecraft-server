@@ -79,18 +79,144 @@ fi
     got=$(select_paper_build "$denied" <<< "$capped" | jq -r '.id')
     [[ "$got" == "270" ]]
 
-    # No stable build: still refuse 271 and take the newer allowed build.
+    # No stable build: nothing is selected unless unstable builds were asked
+    # for. Then 271 is still refused and the newer allowed build is taken.
     unstable='[
         {"id":271,"channel":"ALPHA","downloads":{"server:default":{"url":"b"}}},
         {"id":273,"channel":"ALPHA","downloads":{"server:default":{"url":"d"}}}
     ]'
-    got=$(select_paper_build "$denied" <<< "$unstable" | jq -r '.id')
+    got=$(select_paper_build "$denied" <<< "$unstable")
+    [[ -z "$got" ]]
+    got=$(select_paper_build "$denied" false <<< "$unstable")
+    [[ -z "$got" ]]
+    got=$(select_paper_build "$denied" true <<< "$unstable" | jq -r '.id')
     [[ "$got" == "273" ]]
+
+    # A stable build wins over a newer unstable one, asked for or not.
+    mixed='[
+        {"id":10,"channel":"STABLE","downloads":{"server:default":{"url":"a"}}},
+        {"id":11,"channel":"BETA","downloads":{"server:default":{"url":"b"}}}
+    ]'
+    got=$(select_paper_build '[]' <<< "$mixed" | jq -r '.id')
+    [[ "$got" == "10" ]]
+    got=$(select_paper_build '[]' true <<< "$mixed" | jq -r '.id')
+    [[ "$got" == "10" ]]
+
+    # Only 26.3 has a deny list.
+    [[ "$(denied_builds_json 26.3)" == "[271,272]" ]]
+    [[ "$(denied_builds_json 26.4)" == "[]" ]]
+
+    # --latest walks release versions newest first, by number and not by
+    # the order Paper lists them, and ignores -rc and -pre versions.
+    project='{"versions":{
+        "26.4":["26.4","26.4-rc-2"],
+        "1.21":["1.21.11","1.21.9","1.21.10","1.21"],
+        "26.3":["26.3","26.3-rc-3"]
+    }}'
+    got=$(release_versions_newest_first <<< "$project" | tr '\n' ' ')
+    [[ "$got" == "26.4 26.3 1.21.11 1.21.10 1.21.9 1.21 " ]]
 
     # An empty deny list is what non-26.3 versions pass in.
     got=$(select_paper_build '[]' <<< "$capped" | jq -r '.id')
     [[ "$got" == "272" ]]
 )
+
+# update-paper.sh against a stubbed Fill API where the newest version, 26.4,
+# has only ALPHA builds. The stub serves no jar, so every run stops at the
+# download, after the version and build are chosen.
+export FILL_DIR="${WORK_DIR}/fill"
+UPDATE_DIR="${WORK_DIR}/update-server"
+mkdir -p "$FILL_DIR/bin" "$UPDATE_DIR"
+cat > "$FILL_DIR/project.json" << 'EOF'
+{"versions":{"26.4":["26.4","26.4-rc-2"],"26.3":["26.3","26.3-rc-3"],"1.21":["1.21.11"]}}
+EOF
+cat > "$FILL_DIR/builds-26.4.json" << 'EOF'
+[{"id":64,"channel":"ALPHA","downloads":{"server:default":{"name":"paper-26.4-64.jar","url":"https://fill.invalid/paper-26.4-64.jar","checksums":{"sha256":"00"}}}},
+ {"id":62,"channel":"ALPHA","downloads":{"server:default":{"name":"paper-26.4-62.jar","url":"https://fill.invalid/paper-26.4-62.jar","checksums":{"sha256":"00"}}}}]
+EOF
+cat > "$FILL_DIR/builds-26.3.json" << 'EOF'
+[{"id":273,"channel":"STABLE","downloads":{"server:default":{"name":"paper-26.3-273.jar","url":"https://fill.invalid/paper-26.3-273.jar","checksums":{"sha256":"00"}}}},
+ {"id":272,"channel":"STABLE","downloads":{"server:default":{"name":"paper-26.3-272.jar","url":"https://fill.invalid/paper-26.3-272.jar","checksums":{"sha256":"00"}}}}]
+EOF
+cat > "$FILL_DIR/bin/curl" << 'EOF'
+#!/usr/bin/env bash
+# The URL is the last argument of every curl call in update-paper.sh.
+url="${!#}"
+case "$url" in
+    */projects/paper) cat "$FILL_DIR/project.json" ;;
+    */projects/paper/versions/26.4/builds) cat "$FILL_DIR/builds-26.4.json" ;;
+    */projects/paper/versions/26.3/builds) cat "$FILL_DIR/builds-26.3.json" ;;
+    *) exit 22 ;;
+esac
+EOF
+chmod +x "$FILL_DIR/bin/curl"
+
+# Run update-paper.sh against the stub. It must fail (no jar is served) and
+# must not leave a jar behind.
+update_paper_stubbed() {
+    local out status=0
+    out=$(PATH="$FILL_DIR/bin:$PATH" SERVER_DIR="$UPDATE_DIR" \
+        "$ROOT_DIR/scripts/update-paper.sh" "$@" 2>&1) || status=$?
+    if [[ "$status" -eq 0 || -e "$UPDATE_DIR/paper.jar" ]]; then
+        echo "update-paper.sh $* should have stopped before installing a jar" >&2
+        echo "$out" >&2
+        exit 1
+    fi
+    printf '%s\n' "$out"
+}
+
+expect_output() {
+    local out="$1" want="$2"
+    if [[ "$out" != *"$want"* ]]; then
+        echo "Expected update-paper.sh output to contain: $want" >&2
+        echo "$out" >&2
+        exit 1
+    fi
+}
+
+reject_output() {
+    local out="$1" unwanted="$2"
+    if [[ "$out" == *"$unwanted"* ]]; then
+        echo "update-paper.sh output must not contain: $unwanted" >&2
+        echo "$out" >&2
+        exit 1
+    fi
+}
+
+# No option: stay on the tracked 26.3 line and its newest allowed STABLE build.
+echo "26.3-270" > "$UPDATE_DIR/.paper-version"
+out=$(update_paper_stubbed)
+expect_output "$out" "Fetching PaperMC build for Minecraft 26.3"
+expect_output "$out" "Latest build: 273"
+
+# --latest skips the ALPHA-only 26.4 and lands on 26.3.
+out=$(update_paper_stubbed --latest)
+expect_output "$out" "Paper 26.4 has no STABLE build yet"
+expect_output "$out" "Resolved 'latest' to 26.3"
+expect_output "$out" "Latest build: 273"
+
+# Naming 26.4 is not enough to take an ALPHA build.
+out=$(update_paper_stubbed --version 26.4)
+expect_output "$out" "Paper 26.4 has no STABLE build"
+expect_output "$out" "--allow-unstable"
+reject_output "$out" "Downloading"
+out=$(MC_VERSION=26.4 update_paper_stubbed)
+expect_output "$out" "--allow-unstable"
+reject_output "$out" "Downloading"
+
+# Asking for it takes the newest ALPHA build and says so.
+for unstable_args in "--version 26.4 --allow-unstable" "--snapshot" "--latest --allow-unstable"; do
+    # The arguments are split on purpose.
+    # shellcheck disable=SC2086
+    out=$(update_paper_stubbed $unstable_args)
+    expect_output "$out" "Fetching PaperMC build for Minecraft 26.4"
+    expect_output "$out" "Latest build: 64"
+    expect_output "$out" "channel ALPHA, not STABLE"
+    expect_output "$out" "Downloading paper-26.4-64.jar"
+done
+out=$(ALLOW_UNSTABLE=true update_paper_stubbed --version 26.4)
+expect_output "$out" "Latest build: 64"
+[[ "$(<"$UPDATE_DIR/.paper-version")" == "26.3-270" ]]
 
 "$ROOT_DIR/tests/jvm-opts.sh"
 "$ROOT_DIR/tests/compact-headers.sh"

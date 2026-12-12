@@ -124,7 +124,7 @@ minecraft-server/
 |--------|-------------|
 | `start.sh` | Start server with optimized JVM flags (Aikar's flags + experimental features) |
 | `stop.sh` | Graceful shutdown via RCON |
-| `update-paper.sh` | Download/update to latest PaperMC build |
+| `update-paper.sh` | Download/update to the latest stable PaperMC build of the tracked version |
 | `backup.sh` | Archive world folders with timestamp |
 | `deploy.sh` | Rsync to remote host |
 | `measure-compact-headers.sh` | Compare heap, GC pauses, and TPS with compact object headers on a copy of a world |
@@ -160,6 +160,7 @@ MAX_RAM_PERCENTAGE=75.0  # Heap share of the container limit when MEMORY is unse
 
 # update-paper.sh
 MC_VERSION=26.3  # Minecraft version (defaults to server/.paper-version)
+ALLOW_UNSTABLE=false  # true accepts an ALPHA or BETA build when a version has no STABLE build
 
 # stop.sh
 RCON_HOST=localhost
