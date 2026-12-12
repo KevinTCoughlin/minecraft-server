@@ -33,7 +33,7 @@ WORK="$(mktemp -d)"
 home="${WORK}/home"
 quadlet="${home}/.config/containers/systemd/minecraft-dev.container"
 image="ghcr.io/kevintcoughlin/minecraft-server"
-old_digest="sha256:$(printf '1%.0s' {1..64})"
+old_digest="sha256:0123456789ab$(printf '1%.0s' {1..52})"
 new_digest="sha256:$(printf '2%.0s' {1..64})"
 new_revision="$(printf 'ab%.0s' {1..20})"
 mkdir -p "$(dirname "$quadlet")" "${WORK}/fakebin"
@@ -102,6 +102,10 @@ new_line="$(line_of "$tag_new" "$log")"
 (( pull_line < new_line )) || fail "the new image was tagged before it was pulled"
 grep -q "would back up, set Image=${image}:sha-abababa@${new_digest}" <<<"$out" \
     || fail "dry run did not reach its summary: ${out}"
+# The sha tag was free, or held by this very image: no second tag is needed.
+if grep -E "^tag .*:sha-[0-9a-f]+-[0-9a-f]{12}\$" "$log" >/dev/null; then
+    fail "made a digest tag although no other image held the sha tag: $(cat "$log")"
+fi
 
 # The pinned image is no longer local: nothing to tag before the pull.
 out="$(run_update "$log" 0)" || fail "dry run failed without the old image: ${out}"
@@ -114,7 +118,7 @@ fi
 # holds the tag gets one of its own before the tag moves to the new image.
 printf '[Container]\nImage=%s:sha-abababa@%s\n' "$image" "$old_digest" > "$quadlet"
 out="$(run_update "$log" 1 "$old_digest")" || fail "dry run failed on a rebuilt commit: ${out}"
-tag_held="tag ${image}:sha-abababa ${image}:sha-abababa-111111111111"
+tag_held="tag ${image}:sha-abababa ${image}:sha-abababa-0123456789ab"
 held_line="$(line_of "$tag_held" "$log")"
 new_line="$(line_of "$tag_new" "$log")"
 [[ -n "$held_line" ]] || fail "the older build of the commit was left without a tag: $(cat "$log")"
