@@ -152,6 +152,33 @@ collect_image_keys() {
     } > "$dest"
 }
 
+# A pin made from a tag (repo:tag@digest, as mc-server-update writes it)
+# holds the digest the tag pointed at. For an image with attestations or
+# more than one platform that is the digest of the index, not of the
+# platform's own manifest. `podman images` shows the index digest only in
+# RepoDigests, which is empty once the image has no name, so an untagged
+# image cannot be matched to its pin from the listing. The digest filter
+# still finds it. Each image Id found is added to the file as one more ref.
+add_ids_for_digests() {
+    local file=$1 ref digest ids
+    local -a digests=()
+    while IFS= read -r ref || [[ -n "$ref" ]]; do
+        if [[ "$ref" =~ (sha256:[0-9a-f]{64})$ ]]; then
+            digests+=("${BASH_REMATCH[1]}")
+        fi
+    done < "$file"
+    ((${#digests[@]})) || return 0
+    for digest in "${digests[@]}"; do
+        if ! ids=$(podman images --no-trunc --filter "digest=${digest}" --format '{{.ID}}'); then
+            log "podman images --filter digest=${digest} failed"
+            exit 1
+        fi
+        if [[ -n "$ids" ]]; then
+            printf '%s\n' "$ids" >> "$file"
+        fi
+    done
+}
+
 ref_matches() {
     local ref=$1 id_hex=$2 names_json=$3 digests_json=$4
     local name digest ref_hex
@@ -230,6 +257,7 @@ if [[ -d "$QUADLET_DIR" ]]; then
     done < <(find "$QUADLET_DIR" -type f -print0)
 fi
 collect_image_keys "$work/quadlet.refs" "${quadlet_files[@]}"
+add_ids_for_digests "$work/quadlet.refs"
 
 prev_files=()
 if [[ -d "$STATE_DIR" ]]; then
@@ -238,6 +266,7 @@ if [[ -d "$STATE_DIR" ]]; then
     done < <(find "$STATE_DIR" -type f -name '*.prev' -print0)
 fi
 collect_image_keys "$work/prev.refs" "${prev_files[@]}"
+add_ids_for_digests "$work/prev.refs"
 
 jq -r '
   (if type == "array" then . elif . == null then [] else [.] end)[]
