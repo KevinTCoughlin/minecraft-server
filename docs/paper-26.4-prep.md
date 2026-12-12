@@ -1,23 +1,51 @@
-# Paper 26.4 build 62 (ALPHA), and the 26.3 build 273 history
+# Paper 26.3 build 273, and preparing for 26.4
 
-The previous pin was **Paper 26.3 build 273** (published 2026-12-01T09:41:35Z, channel `STABLE`, SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`) on **Java 25**. The server jar is `paper-26.3-273.jar` at `https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar`. Build 273 is the newest stable 26.3 build on 2026-12-03. Its commit is `f9a9898` ("Fix default disconnect not showing leave message (#14530)"). It includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 270 (2026-11-29, the previous pin) fixed "parts of legacy ping event results being ignored (#14528)". This was the pin before the 26.4 build 62 change above, and is what to restore with a pre-26.4 backup.
+This server runs **Paper 26.3 build 273** (published 2026-12-01T09:41:35Z, channel `STABLE`, SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`) on **Java 25**. The server jar is `paper-26.3-273.jar` at `https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar`. Build 273 is the newest stable 26.3 build on 2026-12-12. Its commit is `f9a9898` ("Fix default disconnect not showing leave message (#14530)"). It includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 270 (2026-11-29, the previous pin) fixed "parts of legacy ping event results being ignored (#14528)". Paper now publishes 26.4 builds, and every one of them is on channel `ALPHA`. This repository stays on 26.3 until the checklist in [Before switching to 26.4](#before-switching-to-264) is done.
 
 Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/273` on 2026-12-03. The downloaded jar matches the SHA-256 above.
 
-## Paper 26.4 build 62 (ALPHA) pin
+## Paper 26.4 status (2026-12-12)
 
-This branch pins **Paper 26.4 build 62** on **Java 25**: published 2026-12-11T16:29:44Z, channel `ALPHA`, commit `ea3937e` ("Add config docs export and generate Paper configs with --initSettings"), SHA-256 `3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1`, 55680521 bytes. The jar is `paper-26.4-62.jar` at `https://fill-data.papermc.io/v1/objects/3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1/paper-26.4-62.jar`. Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.4/builds` on 2026-12-11; the downloaded jar matches. Gradle `paper-api` is `26.4.build.62-alpha` and plugin.yml `api-version` is `26.4`.
+Nothing in this repository defaults to 26.4. `server/.paper-version`, `docker/Dockerfile`, the Docker workflow, Compose, Gradle `paper-api`, and plugin.yml `api-version` are all on 26.3 build 273.
+
+- **Paper marks 26.4 ALPHA.** No 26.4 build is `STABLE`. The newest is build 64 (2026-12-11T19:01:43Z).
+- **The world upgrade is irreversible.** The first 26.4 boot upgrades every world and rewrites the configs (below). A 26.3 jar still opens the upgraded world and saves it, so going back means restoring a backup taken before that boot, not swapping the jar.
+- **Every Java player needs a 26.4 client.** A 26.3 client cannot join a 26.4 server unless ViaBackwards is installed.
+- **Bedrock players cannot join a 26.4 server.** Geyser 2.12.2 build 1333 and Floodgate 2.2.5 build 141 are still the newest builds, and both fail to enable on 26.4. [Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982) and [Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) are still open. See the plugin table below.
+
+The build that was tested is **Paper 26.4 build 62**: published 2026-12-11T16:29:44Z, channel `ALPHA`, commit `ea3937e` ("Add config docs export and generate Paper configs with --initSettings"), SHA-256 `3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1`, 55680521 bytes. The jar is `paper-26.4-62.jar` at `https://fill-data.papermc.io/v1/objects/3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1/paper-26.4-62.jar`. Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.4/builds` on 2026-12-11 and again on 2026-12-12; the downloaded jar matches. Its Gradle API is `io.papermc.paper:paper-api:26.4.build.62-alpha`.
 
 The jar's `version.json`: Minecraft 26.4, world version 5136, protocol 778, data pack 129.0, resource pack 104.0, Java 25.
 
-Before this goes live:
+### The 26.4 compatibility check
 
-- **Paper marks 26.4 ALPHA.** No 26.4 build is `STABLE` yet. Wait for one, or accept alpha builds on the live world.
-- **The world upgrade is irreversible.** The first 26.4 boot upgrades every world and rewrites the configs (below). Take a full backup of `/data` (every world, `config/`, `bukkit.yml`, `spigot.yml`) first. Rolling back means restoring that backup, not swapping the jar.
-- **Every Java player needs a 26.4 client.** A 26.3 client cannot join a 26.4 server unless ViaBackwards is installed.
-- **Bedrock players are cut off until Geyser and Floodgate ship 26.4.** See the plugin table below.
+`.github/workflows/paper-compat.yml` ("Paper 26.4 Compatibility (alpha)") runs when a pull request or a push to `main` touches the plugins, the Gradle build, or `server/.paper-version`. It builds the three plugins as they ship, against the 26.3 API. It boots Paper 26.4 build 62 with those jars in a scratch directory and requires all three to enable, `Done`, and a clean `stop`. Then it compiles and tests the plugins against the 26.4 API.
 
-`scripts/update-paper.sh` follows `.paper-version` to the newest build of that version. 26.4 has no `STABLE` build, so it takes the newest `ALPHA` build, which can be newer than 62.
+It is a signal for an alpha line. It is not a required check, and the release and image workflows do not depend on it. A red run means a plugin change would not load on 26.4. That has to be fixed before the switch, not before the next 26.3 release.
+
+The same check runs locally. The server it starts uses a new temporary directory, a loopback port, and no RCON.
+
+```bash
+./gradlew build
+MC_VERSION=26.4 PAPER_BUILD=62 \
+  PAPER_SHA256=3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1 \
+  tests/paper-plugin-boot.sh
+
+# Source compatibility with the 26.4 API. Without -PpaperApi the build is unchanged.
+./gradlew check -PpaperApi=26.4.build.62-alpha
+```
+
+With no settings, `tests/paper-plugin-boot.sh` boots the build in `server/.paper-version`.
+
+### Trying 26.4 on a copy
+
+Each of these is an explicit choice, and none of them is a default. Use a copy of `/data`, never the live volume: the first 26.4 boot cannot be undone, 26.4 is alpha, players need a 26.4 client, and Geyser and Floodgate do not load.
+
+- **Image.** `MC_IMAGE=minecraft-server:paper-26.4-alpha just image --build-arg MC_VERSION=26.4 --build-arg PAPER_BUILD=62`. Use a tag the running server does not use.
+- **Compose.** Set `VERSION: "26.4"` and `PAPER_BUILD: "62"` in a copy of `docker/docker-compose.yml`. In that copy also change `container_name`, the published ports, and the `minecraft-data` volume name, so it cannot touch the running server.
+- **Host.** `SERVER_DIR=/path/to/copy ./scripts/update-paper.sh --version 26.4 --allow-unstable`.
+
+`scripts/update-paper.sh` stays on the version in `.paper-version` and installs only `STABLE` builds. `--latest` skips a version that has no `STABLE` build, so on 2026-12-12 it resolves to 26.3. `--version 26.4` stops with an error. With `--allow-unstable` it takes the newest `ALPHA` build, which can be newer than 62. `--snapshot` asks for unstable builds and still takes them.
 
 ## 26.4 build 62 boot test (scratch copy, not the live server)
 
@@ -27,6 +55,7 @@ Run on 2026-12-11 in throwaway `eclipse-temurin:25-jre` containers (memory 3 GB,
 2. Paper 26.4 build 62 booted a copy of that directory with the `example`, `blackjack`, and `fart` jars built against `26.4.build.62-alpha`. All three loaded and enabled. `Done` in about 7 s, clean `stop`.
 3. 26.4 booted again after `bukkit.yml` and `spigot.yml` were put back from the repo (what `docker/entrypoint.sh`, Compose `prepare-data`, and `scripts/deploy.sh` do when the file is missing). It converted them again and reached `Done`. `config/` did not change, because the values are the same.
 4. Paper 26.3 build 273 booted the upgraded copy. It logged `Loading a newer configuration than is supported (32 > 31)` (and `33 > 31` for world configs), then **still opened the 26.4 world, reached `Done`, and saved its chunks.** Paper does not refuse the downgrade, so it does not protect the world. Restore from backup instead.
+5. On 2026-12-12, `tests/paper-plugin-boot.sh` booted Paper 26.4 build 62 in an empty directory with the three jars as they ship: built against `26.3.build.273-stable`, with `api-version: "26.3"`. All three enabled. `Done` in about 6 s, clean `stop`. The same script passed on 26.3 build 273.
 
 ### What the first 26.4 boot rewrote
 
@@ -39,6 +68,20 @@ Run on 2026-12-11 in throwaway `eclipse-temurin:25-jre` containers (memory 3 GB,
 - Proxy settings after the merge: `proxies.velocity.enabled: false`, `proxies.proxy-protocol: false`, `proxies.bungee-cord.enabled: false`. `online-mode=true` unchanged.
 
 The repo still tracks the 26.3-shaped `bukkit.yml`, `spigot.yml`, and `_version: 31` Paper configs, and every seeding path copies them back when the live file is missing. Step 3 above shows 26.4 converts them again without harm while their values match the merged files. A live edit to a converted setting in `config/` would be overwritten the next time the legacy file is reseeded. Moving the tracked configs to the 26.4 layout is a follow-up once 26.4 is live.
+
+## Before switching to 26.4
+
+Do these in order. Until they are done, the pins stay on 26.3.
+
+1. **Paper publishes a `STABLE` 26.4 build.** Pin that build and its SHA-256, not build 62.
+2. **Geyser and Floodgate have released 26.4 builds**, and both enable on that Paper build. Until then, Bedrock players cannot join.
+3. **WorldEdit, Multiverse-Core, Parkour, and DeathBan Pro** are confirmed on 26.4, on a copy of `/data`.
+4. **Every Java player is on a 26.4 client**, or ViaBackwards is added on purpose.
+5. **Full backup** of the live `/data`: every world, `config/`, `bukkit.yml`, `spigot.yml`, and `server.properties`. Verify that it restores. Rollback is restore-only.
+6. **Boot 26.4 on a copy of the live `/data`** and run step 8 of the manual checklist below: login with compression 256 and -1, reconnect, a second account. Confirm the proxies are still off after the config merge.
+7. **Decide what to do with the tracked `bukkit.yml`, `spigot.yml`, and `_version: 31` configs.** Today every seeding path puts the legacy files back, and 26.4 converts them again.
+8. **Move every pin in one change:** `server/.paper-version`, `docker/Dockerfile` (`MC_VERSION`, `PAPER_BUILD`), both `build-args` blocks in `.github/workflows/docker.yml`, `docker/docker-compose.yml` (`VERSION`, `PAPER_BUILD`), `paper-api` in `gradle/libs.versions.toml`, `minecraftVersion` in `gradle.properties`, the fallback version in `scripts/update-paper.sh`, the release notes in `.github/release-drafter.yml` and `.github/workflows/release.yml`, and the versions named in `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, and `docker/README.md`. Commit `9a68dd1` in pull request #152 is that change for build 62.
+9. **Retire the alpha check.** Delete `.github/workflows/paper-compat.yml`, or point it at the next Paper line.
 
 ## Do not install 26.3 builds 271 or 272
 
@@ -127,12 +170,12 @@ Packets after the acknowledgement use the new settings. The old immediate switch
 
 | Piece | In this repo | 26.3 target | 26.4 status (checked 2026-12-11) |
 | --- | --- | --- | --- |
-| Paper | Docker, `server/.paper-version`, Gradle `paper-api` `26.4.build.62-alpha` | 26.3 build 273 | Pinned to **26.4 build 62**, channel `ALPHA`. No 26.4 build is `STABLE` yet. |
-| First-party plugins | Bukkit/Paper API and LiteCommands 3.11.0 (commands only) | Compile against 26.3 build 273 | Compile without warnings against `26.4.build.62-alpha`; all plugin tests pass; all three load and enable on 26.4 build 62. No NMS (`net.minecraft`), ProtocolLib, PacketEvents, ViaVersion, or Netty pipeline code. |
+| Paper | Docker, `server/.paper-version`, Gradle `paper-api` `26.3.build.273-stable` | 26.3 build 273 | Not pinned. 26.4 builds exist, all on channel `ALPHA`; the newest on 2026-12-12 is build 64. CI boots build 62 with the first-party jars as a compatibility signal. |
+| First-party plugins | Bukkit/Paper API and LiteCommands 3.11.0 (commands only) | Compile against 26.3 build 273 | The jars built against 26.3 build 273 load and enable on 26.4 build 62. The source also compiles without warnings against `26.4.build.62-alpha` (`-PpaperApi`), and all plugin tests pass. No NMS (`net.minecraft`), ProtocolLib, PacketEvents, ViaVersion, or Netty pipeline code. |
 | Velocity | `server/config/paper-global.yml` has `proxies.velocity.enabled: false`. The Compose service is commented out. | Not deployed. Released line is **4.3.1** (2026-10-27), a packet-validation fix, not a protocol bump. | [Velocity#1913](https://github.com/PaperMC/Velocity/pull/1913), the 26.4 work, merged 2026-12-07. It is only in `4.3.2-SNAPSHOT`; the newest release is still 4.3.1, which does not speak `apply_options` / `options_applied`. Do not enable the proxy on a 26.4 server until a release has it. |
 | BungeeCord | `server/spigot.yml` `settings.bungeecord: false` | Not deployed | Same login change. No BungeeCord jar is pinned here. |
-| Geyser-Spigot | Not vendored (`server/plugins/` is empty in git). `CLAUDE.md` expects it. | **2.12.1 build 1280** (Geyser download API, 2026-10-31) for Java 26.3 | **No 26.4 build, and 2.12.2 build 1333 fails to enable on Paper 26.4 build 62** (`ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos`, seen in the mc-dad-server image boot test). Newest is 2.12.2 build 1333 (2026-12-10), still Java 26.3. Work is on the `feature/26.4` branch (last commit 2026-12-03) and a community PR, [Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982) (open). Bedrock players cannot join a 26.4 server until a 26.4 build ships. |
-| Floodgate | Not vendored | **2.2.5 build 141** (2026-09-17), still the newest build, the one that moved to 26.3 | **No 26.4 build, and 2.2.5 build 141 fails to enable on Paper 26.4 build 62** (`NullPointerException: startClientVerification cannot be null`). 2.2.5 build 141 is still the newest. [Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) "Update to 26.4" is open. Retest with Geyser once both ship. |
+| Geyser-Spigot | Not vendored (`server/plugins/` is empty in git). `CLAUDE.md` expects it. | **2.12.1 build 1280** (Geyser download API, 2026-10-31) for Java 26.3 | **No 26.4 build, and 2.12.2 build 1333 fails to enable on Paper 26.4 build 62** (`ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos`, seen in the mc-dad-server image boot test). Newest is 2.12.2 build 1333 (2026-12-10), still Java 26.3. Work is on the `feature/26.4` branch (last commit 2026-12-03) and a community PR, [Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982) (still open on 2026-12-12, and build 1333 is still the newest). Bedrock players cannot join a 26.4 server until a 26.4 build ships. |
+| Floodgate | Not vendored | **2.2.5 build 141** (2026-09-17), still the newest build, the one that moved to 26.3 | **No 26.4 build, and 2.2.5 build 141 fails to enable on Paper 26.4 build 62** (`NullPointerException: startClientVerification cannot be null`). 2.2.5 build 141 is still the newest. [Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) "Update to 26.4" is still open on 2026-12-12. Retest with Geyser once both ship. |
 | WorldEdit | Not vendored. Docs say 7.4.0. | **7.4.6** (Hangar, Paper 1.21.4–26.3, 2026-10-15) | Hangar's newest, 7.4.6, lists Paper up to 26.3, not 26.4. Block API only; retest `//set`, `//copy`, `//stack` on a copy before relying on it. |
 | Multiverse-Core | Not vendored. Docs say 5.5.2. | **5.8.2** (Hangar, 1.18.2–26.3, 2026-10-26) | Hangar's newest, 5.8.2, lists Paper up to 26.3, not 26.4. On 26.4 it enables but warns that `bukkit.yml` is missing, so default world generators from it are not loaded. Retest world loading (`mv list`, `mv tp`) on a copy. 5.5.2 does not list 26.3. |
 | Parkour (A5H73Y) | Not vendored. Docs say 7.2.5. | Newest release is **7.2.8** (2026-06-24). CurseForge lists it through **26.2**, not 26.3. | Not listed for 26.3 or 26.4. Course deaths are this plugin's counter. Retest courses and checkpoints on a copy. It does not implement the login protocol. |
@@ -163,13 +206,13 @@ Live server only. Run against Paper 26.3 build 273 with the three first-party ja
 5. **Cancelled splash.** On a throwaway world, place fire, cancel `PotionSplashEvent` from a temporary test plugin (none of the shipped plugins do this), and throw a water splash potion. The fire stays. Without the cancel, the same potion puts the fire out.
 6. **Respawn square.** World spawn set. The gamerule is `minecraft:respawn_radius` (`/gamerule minecraft:respawn_radius 25`). `spawnRadius` is the old name and is not the key Paper 26.3 reads. Radius 25 is the 51×51 square called out in the fix: 17 divides 51×51, and that area is larger than the old 1024-attempt cap. The default radius 10 is only 21×21, which the unpatched search already covered, so a test at 10 can pass on a server that still has the bug. No bed and no respawn anchor. Die repeatedly and record X/Z. Positions should be able to land on the full square, including corners, not only a band. Then set a bed, die, and confirm respawn is the bed. Break the bed, die, and confirm the search is used again.
 7. **Plugin respawn.** Nothing in this repo sets a respawn location. If DeathBan or Parkour is installed, die on a course and confirm it still sends the player to that plugin's spawn exactly once.
-8. **26.4 login.** On a copy of `/data` with 26.4 build 62, before the live upgrade. The Bedrock and proxy cases wait for the Geyser, Floodgate, and Velocity releases above.
+8. **26.4 login.** On a copy of `/data` with the 26.4 build that will be pinned, before the live upgrade. The Bedrock and proxy cases wait for the Geyser, Floodgate, and Velocity releases above.
    - Java client on that same version: fresh login, disconnect, reconnect, then a second account while the first stays online. Chat and move after each.
    - Repeat with `network-compression-threshold=256` (the value in `server.properties`) and once with compression disabled (`-1`). Failure looks like an instant disconnect or a malformed-packet / bad packet id error after login success.
    - Online-mode (encryption) and, if you use it, offline-mode.
    - If Velocity is turned on: the same Java cases through the proxy, using a Velocity release that contains the 26.4 work (not 4.3.1).
    - Bedrock through Geyser on UDP 19132: join, disconnect, reconnect, with Floodgate on. Then, only if you run Geyser on the proxy, the same through Geyser-Velocity.
-   - **Config merge.** On a copy of `/data`, after the first 26.4 boot, `proxies.velocity.enabled` and `proxies.proxy-protocol` are still false and `settings.bungeecord` is still false.
+   - **Config merge.** On a copy of `/data`, after the first 26.4 boot, `proxies.velocity.enabled`, `proxies.proxy-protocol`, and `proxies.bungee-cord.enabled` in `config/paper-global.yml` are still false.
 
 ## Image check (not the live server)
 
