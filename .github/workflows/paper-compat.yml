@@ -1,0 +1,109 @@
+# Do the first-party plugins load on Paper 26.4?
+#
+# This is a compatibility signal for an ALPHA Paper line, not a gate. The
+# server, the image, the Compose file and the plugin API all stay on the build
+# in server/.paper-version (Paper 26.3). Nothing built here is published, and
+# no release or image workflow depends on this one. A red run means a plugin
+# change, or a newer pin, would not load on 26.4. Fix it before the switch in
+# docs/paper-26.4-prep.md, not before the next 26.3 release.
+#
+# The plugins are built exactly as they ship, against the pinned 26.3 API.
+# tests/paper-plugin-boot.sh then downloads Paper 26.4 build 62 from Paper's
+# Fill API, checks its SHA-256, and boots it in a scratch directory with the
+# three jars. Run the same script locally; its header has the command.
+name: Paper 26.4 Compatibility (alpha)
+
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'plugins/**'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'server/.paper-version'
+      - 'tests/paper-plugin-boot.sh'
+      - '.github/workflows/paper-compat.yml'
+  pull_request:
+    branches: [master, main]
+    paths:
+      - 'plugins/**'
+      - 'buildSrc/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'server/.paper-version'
+      - 'tests/paper-plugin-boot.sh'
+      - '.github/workflows/paper-compat.yml'
+  workflow_dispatch:
+
+# A new push to a pull request makes the run in flight irrelevant; runs on
+# branches and tags always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Paper 26.4 build 62, channel ALPHA, published 2026-12-11T16:29:44Z.
+  # Re-pin all four together.
+  MC_VERSION: '26.4'
+  PAPER_BUILD: '62'
+  PAPER_SHA256: '3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1'
+  PAPER_API: '26.4.build.62-alpha'
+
+permissions:
+  contents: read
+
+jobs:
+  plugins-on-paper-alpha:
+    name: Plugins on Paper 26.4 build 62 (alpha)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          # Replaces gradle-home-cache-cleanup: true, which cleaned the cache
+          # even when the build failed.
+          cache-cleanup: always
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+      - name: Build plugins against the pinned Paper API
+        run: ./gradlew build --no-daemon
+
+      - name: Boot Paper ${{ env.MC_VERSION }} build ${{ env.PAPER_BUILD }} with the plugin jars
+        env:
+          BOOT_DIR: ${{ runner.temp }}/paper-plugin-boot
+        run: tests/paper-plugin-boot.sh
+
+      # Source compatibility. check compiles and runs the tests without
+      # rebuilding the jars, so the jars above stay the ones that shipped.
+      - name: Compile and test against the Paper ${{ env.MC_VERSION }} API
+        run: ./gradlew check --no-daemon -PpaperApi="$PAPER_API"
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paper-plugin-boot-log
+          path: ${{ runner.temp }}/paper-plugin-boot/server.log
+          if-no-files-found: ignore
+          retention-days: 7
