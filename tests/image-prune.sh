@@ -111,9 +111,10 @@ EOF
 # What mc-server-update really writes: tag@digest. The image it names was
 # deployed before the updater gave each image a sha tag. It had only :main
 # and lost it at the next pull, so it is dangling.
-cat > "${prune_home}/.local/state/mc-server-update/minecraft-alt.container.prev" <<'EOF'
+index_digest="$(printf 'd%.0s' {1..64})"
+cat > "${prune_home}/.local/state/mc-server-update/minecraft-alt.container.prev" <<EOF
 [Container]
-Image=ghcr.io/kevintcoughlin/minecraft-server:sha-dangprev@sha256:digestdangprev
+Image=ghcr.io/kevintcoughlin/minecraft-server:sha-dangprev@sha256:${index_digest}
 EOF
 # Not a rollback pin. Scanning every state file would keep sha-old40.
 cat > "${prune_home}/.local/state/mc-server-update/history" <<'EOF'
@@ -166,8 +167,10 @@ jq -n \
         Created: ($now - 10 * $day), Size: $dangling_size, Containers: 0},
       {Id: "sha256:danguse", RepoTags: ["<none>:<none>"], Dangling: true,
         Created: ($now - 40 * $day), Size: 1111, Containers: 0},
+      # For an untagged image podman lists only the digest of the platform
+      # manifest. The pin holds the digest of the index, which is not here.
       {Id: "sha256:dangprev", Names: null, RepoDigests: [], Dangling: true,
-        Digest: "sha256:digestdangprev", Created: ($now - 25 * $day), Size: 2222, Containers: 0}
+        Digest: "sha256:platformdigestdangprev", Created: ($now - 25 * $day), Size: 2222, Containers: 0}
     ]' > "$images_json"
 
 jq -n '[
@@ -184,7 +187,15 @@ cat > "${WORK}/fakebin/podman" <<'EOF'
 set -euo pipefail
 printf '%s\n' "$*" >> "${FAKE_PODMAN_LOG:?}"
 case "${1:-}" in
-    images) cat "${FAKE_PODMAN_IMAGES:?}" ;;
+    images)
+        case "$*" in
+            # The index digest of the untagged rollback image. Real podman
+            # finds an image by it although the listing does not show it.
+            *"--filter digest=sha256:${FAKE_INDEX_DIGEST:?}"*) echo "sha256:dangprev" ;;
+            *"--filter digest="*) ;;
+            *) cat "${FAKE_PODMAN_IMAGES:?}" ;;
+        esac
+        ;;
     ps) cat "${FAKE_PODMAN_PS:?}" ;;
     image)
         case "${2:-}" in
@@ -209,6 +220,7 @@ run_prune() {
         FAKE_PODMAN_LOG="$log" \
         FAKE_PODMAN_IMAGES="$images_json" \
         FAKE_PODMAN_PS="$ps_json" \
+        FAKE_INDEX_DIGEST="$index_digest" \
         "$SCRIPT" "$@"
 }
 
