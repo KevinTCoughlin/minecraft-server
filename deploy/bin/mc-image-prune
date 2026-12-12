@@ -6,14 +6,18 @@
 #   mc-image-prune --dry-run  print what would be removed; delete nothing
 #
 # Holds the shared maintenance lock and exits 0 if another job has it, so a
-# timer never races an update, a backup, or a world swap. Always removes
-# dangling images (`podman image prune -f`). A tagged image is removed only
-# when no container uses it, no Quadlet under ~/.config/containers/systemd/
-# references it, it is not a localhost/* build, it is older than 14 days
-# (336h), and it is not that repository's rollback image.
+# timer never races an update, a backup, or a world swap. Removes dangling
+# (untagged) images that no container uses, one `podman image rm` each, except
+# the rollback image. A tagged image is removed only when no container uses
+# it, no Quadlet under ~/.config/containers/systemd/ references it, it is not
+# a localhost/* build, it is older than 14 days (336h), and it is not that
+# repository's rollback image.
 #
 # The rollback image is the unused image named by
 # ~/.local/state/mc-server-update/*.prev when that file points at one.
+# mc-server-update pulls :main and pins Image= to tag@digest, so the previous
+# image loses its only tag at the next pull: the rollback image is normally
+# dangling, and a blanket `podman image prune` would delete it.
 # Otherwise, if the repository still has an image a container or Quadlet
 # uses, the newest other image of that repository is kept.
 set -euo pipefail
@@ -24,7 +28,7 @@ DRY=0
 for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
-        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -267,8 +271,8 @@ while IFS= read -r row; do
         pin=1
     fi
 
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-        "$id_hex" "$id" "$created" "$size" "$dangling" "$localhost" "$in_use" "$label" \
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$id_hex" "$id" "$created" "$size" "$dangling" "$localhost" "$in_use" "$pin" "$label" \
         >> "$work/records.tsv"
 
     if [[ "$dangling" == "true" || "$localhost" == "true" ]]; then
@@ -318,11 +322,16 @@ END {
 freed=0
 count=0
 : > "$work/remove.tsv"
-while IFS=$'\t' read -r id_hex id created size dangling localhost in_use label; do
+while IFS=$'\t' read -r id_hex id created size dangling localhost in_use pin label; do
     [[ -n "${id_hex:-}" ]] || continue
     if [[ "$dangling" == "true" ]]; then
-        # prune -f leaves a dangling image that a container still uses.
         if [[ "$in_use" == "1" ]]; then
+            continue
+        fi
+        # A dangling image has no repository, so the per-repository rollback
+        # choice above never sees it. A .prev file pointing at it is enough.
+        if [[ "$pin" == "1" ]]; then
+            log "keeping ${label} (${id}): rollback image"
             continue
         fi
         printf '%s\t%s\t%s\t%s\n' "$id" "$size" "$label" dangling >> "$work/remove.tsv"
@@ -356,27 +365,20 @@ if (( DRY )); then
         [[ -n "${id:-}" && -n "${kind:-}" ]] || continue
         log "would remove ${label} (${id}, ${size} bytes)"
     done < "$work/remove.tsv"
-    log "DRY RUN: would run podman image prune -f"
     log "DRY RUN: ${count} image(s), ${freed} bytes ($(human_bytes "$freed")); nothing deleted"
     exit 0
-fi
-
-if ! prune_out=$(podman image prune -f 2>&1); then
-    log "podman image prune -f failed: ${prune_out}"
-    exit 1
-fi
-if [[ -n "$prune_out" ]]; then
-    log "podman image prune -f: ${prune_out//$'\n'/ | }"
 fi
 
 rm_failed=0
 while IFS=$'\t' read -r id size label kind; do
     [[ -n "${id:-}" ]] || continue
+    # A dangling image has no tags, so it needs no -f. Without it podman
+    # refuses an image a container started using after the listing above.
+    rm_args=(-f)
     if [[ "$kind" == "dangling" ]]; then
-        log "removed ${label} (${id}, ${size} bytes)"
-        continue
+        rm_args=()
     fi
-    if rm_out=$(podman image rm -f -- "$id" 2>&1); then
+    if rm_out=$(podman image rm ${rm_args[@]+"${rm_args[@]}"} -- "$id" 2>&1); then
         log "removed ${label} (${id}, ${size} bytes)"
     else
         log "error: podman image rm ${id} failed: ${rm_out}"

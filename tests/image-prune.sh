@@ -42,9 +42,9 @@ grep -q 'SPDX-License-Identifier: MIT' "$SCRIPT" || fail "script missing SPDX he
 grep -q 'SPDX-License-Identifier: MIT' "$SERVICE" || fail "service missing SPDX header"
 grep -q 'SPDX-License-Identifier: MIT' "$TIMER" || fail "timer missing SPDX header"
 grep -q 'mc_lock' "$SCRIPT" || fail "script does not take the maintenance lock"
-grep -q 'podman image prune -f' "$SCRIPT" || fail "script does not run podman image prune -f"
-if grep -q 'prune -a' "$SCRIPT"; then
-    fail "script must not blanket-prune unused images"
+# A blanket prune deletes the rollback image, which is normally untagged.
+if grep -Eq '^[^#]*podman (image|system) prune' "$SCRIPT"; then
+    fail "script must not blanket-prune images"
 fi
 grep -q 'Type=oneshot' "$SERVICE" || fail "service is not oneshot"
 grep -q 'IOSchedulingClass=idle' "$SERVICE" || fail "service is not idle IO"
@@ -108,6 +108,12 @@ cat > "${prune_home}/.local/state/mc-server-update/minecraft-dev.container.prev"
 [Container]
 Image=ghcr.io/kevintcoughlin/minecraft-server:sha-prev20
 EOF
+# What mc-server-update really writes: tag@digest. The image it names was
+# pulled as :main and lost that tag at the next pull, so it is dangling.
+cat > "${prune_home}/.local/state/mc-server-update/minecraft-alt.container.prev" <<'EOF'
+[Container]
+Image=ghcr.io/kevintcoughlin/minecraft-server:sha-dangprev@sha256:digestdangprev
+EOF
 # Not a rollback pin. Scanning every state file would keep sha-old40.
 cat > "${prune_home}/.local/state/mc-server-update/history" <<'EOF'
 2026-01-01T00:00:00+00:00 old40 sha256:digestold40 ghcr.io/kevintcoughlin/minecraft-server:sha-old40
@@ -155,7 +161,9 @@ jq -n \
       {Id: "sha256:dangling1", RepoTags: ["<none>:<none>"], Dangling: true,
         Created: ($now - 10 * $day), Size: $dangling_size, Containers: 0},
       {Id: "sha256:danguse", RepoTags: ["<none>:<none>"], Dangling: true,
-        Created: ($now - 40 * $day), Size: 1111, Containers: 0}
+        Created: ($now - 40 * $day), Size: 1111, Containers: 0},
+      {Id: "sha256:dangprev", Names: null, RepoDigests: [], Dangling: true,
+        Digest: "sha256:digestdangprev", Created: ($now - 25 * $day), Size: 2222, Containers: 0}
     ]' > "$images_json"
 
 jq -n '[
@@ -230,7 +238,6 @@ rc=0
 dry_out="$(run_prune "$dry_log" --dry-run)" || rc=$?
 [[ "$rc" -eq 0 ]] || fail "dry-run exited ${rc}: ${dry_out}"
 grep -q "${expect_bytes} bytes" <<<"$dry_out" || fail "dry-run did not report ${expect_bytes} bytes: ${dry_out}"
-grep -q 'DRY RUN: would run podman image prune -f' <<<"$dry_out" || fail "dry-run did not mention prune -f"
 grep -q 'nothing deleted' <<<"$dry_out" || fail "dry-run did not say nothing was deleted"
 if grep -q 'removed ' <<<"$dry_out"; then
     fail "dry-run claimed an image was removed: ${dry_out}"
@@ -246,7 +253,7 @@ would="$(grep 'would remove ' <<<"$dry_out" || true)"
 for keep in \
     sha-current1 sha-prev20 sha-dad4444 sha-dadprev \
     'fresh:new' 'localhost/minecraft-server' 'tool:stopped' 'counted:v1' \
-    sha256:danguse
+    sha256:danguse sha256:dangprev
 do
     if grep -F "$keep" <<<"$would"; then
         fail "dry-run would remove ${keep}"
@@ -259,7 +266,8 @@ grep -F 'keeping ghcr.io/kevintcoughlin/minecraft-server:sha-prev20' <<<"$dry_ou
     || fail "prev rollback image was not kept: ${dry_out}"
 grep -F 'keeping ghcr.io/kevintcoughlin/mc-dad-server:sha-dadprev' <<<"$dry_out" >/dev/null \
     || fail "newest previous dad image was not kept: ${dry_out}"
-grep -F 'rollback image' <<<"$dry_out" >/dev/null || fail "rollback keep was not logged"
+grep -F 'keeping dangling (sha256:dangprev): rollback image' <<<"$dry_out" >/dev/null \
+    || fail "untagged rollback image was not kept: ${dry_out}"
 
 real_log="${WORK}/real-podman.log"
 : > "$real_log"
@@ -270,19 +278,21 @@ grep -q "reclaimed ${expect_bytes} bytes" <<<"$real_out" || fail "prune did not 
 if grep -q 'would remove ' <<<"$real_out"; then
     fail "a real run logged a dry-run line: ${real_out}"
 fi
-grep -q '^image prune -f$' "$real_log" || fail "real run did not execute podman image prune -f"
+if grep -E '^(image|system) prune' "$real_log"; then
+    fail "real run blanket-pruned images"
+fi
 for id in sha256:mid16 sha256:old40 sha256:dadold sha256:orphan; do
     grep -F -x "image rm -f -- ${id}" "$real_log" >/dev/null || fail "did not remove ${id}"
     grep -F "removed ghcr.io/" <<<"$real_out" >/dev/null || fail "did not log removal of ${id}"
 done
 grep -F 'removed dangling (sha256:dangling1' <<<"$real_out" >/dev/null \
     || fail "dangling image was not logged: ${real_out}"
-if grep -F 'image rm' "$real_log" | grep -F -q 'sha256:dangling1'; then
-    fail "dangling image was removed with image rm instead of prune -f"
-fi
+# No -f: podman then refuses an image a container has started using.
+grep -F -x 'image rm -- sha256:dangling1' "$real_log" >/dev/null \
+    || fail "dangling image was not removed with a plain image rm: $(cat "$real_log")"
 for id in \
     sha256:current1 sha256:fresh3 sha256:prev20 sha256:dad4444 sha256:dadprev \
-    sha256:local1 sha256:stopped1 sha256:counted1 sha256:danguse
+    sha256:local1 sha256:stopped1 sha256:counted1 sha256:danguse sha256:dangprev
 do
     if grep -F 'image rm' "$real_log" | grep -F -q "$id"; then
         fail "removed a protected image ${id}"
