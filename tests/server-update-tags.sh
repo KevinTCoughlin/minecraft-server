@@ -47,7 +47,8 @@ case "${1:-} ${2:-}" in
     "tag "*|"pull "*) exit 0 ;;
     "image inspect")
         case "$*" in
-            *'{{.Digest}}'*) echo "${FAKE_DIGEST:?}" ;;
+            *'{{.Digest}}'*:main) echo "${FAKE_DIGEST:?}" ;;
+            *'{{.Digest}}'*) echo "${FAKE_HELD_DIGEST:-${FAKE_DIGEST:?}}" ;;
             *image.revision*) echo "${FAKE_REVISION:?}" ;;
             *) echo "unexpected podman image inspect: $*" >&2; exit 1 ;;
         esac
@@ -74,7 +75,7 @@ run_update() {
     env -u MC_LOCK -u XDG_STATE_HOME \
         HOME="$home" MC_WORLD=dev MC_UPDATES=1 MC_BIN="${WORK}/no-bin" \
         PATH="${WORK}/fakebin:${PATH}" \
-        FAKE_PODMAN_LOG="$log" FAKE_IMAGE_EXISTS="$exists" \
+        FAKE_PODMAN_LOG="$log" FAKE_IMAGE_EXISTS="$exists" FAKE_HELD_DIGEST="${3:-}" \
         FAKE_DIGEST="$new_digest" FAKE_REVISION="$new_revision" \
         "$SCRIPT" --dry-run
 }
@@ -109,10 +110,21 @@ if grep -F -x -- "$tag_current" "$log" >/dev/null; then
 fi
 [[ -n "$(line_of "$tag_new" "$log")" ]] || fail "the pulled image was not tagged: $(cat "$log")"
 
+# The same commit was rebuilt: same sha tag, another digest. The image that
+# holds the tag gets one of its own before the tag moves to the new image.
+printf '[Container]\nImage=%s:sha-abababa@%s\n' "$image" "$old_digest" > "$quadlet"
+out="$(run_update "$log" 1 "$old_digest")" || fail "dry run failed on a rebuilt commit: ${out}"
+tag_held="tag ${image}:sha-abababa ${image}:sha-abababa-111111111111"
+held_line="$(line_of "$tag_held" "$log")"
+new_line="$(line_of "$tag_new" "$log")"
+[[ -n "$held_line" ]] || fail "the older build of the commit was left without a tag: $(cat "$log")"
+[[ -n "$new_line" ]] || fail "the rebuilt image was not tagged: $(cat "$log")"
+(( held_line < new_line )) || fail "the sha tag moved before the older build got its own"
+
 # An Image= line that is not this repository's sha-<7>@digest pin is left alone.
 printf '[Container]\nImage=ghcr.io/example/other:latest\n' > "$quadlet"
 out="$(run_update "$log" 1)" || fail "dry run failed on a foreign pin: ${out}"
-if grep -E '^(image exists|tag ghcr\.io/example)' "$log" >/dev/null; then
+if grep -E '^(image exists|tag) ghcr\.io/example' "$log" >/dev/null; then
     fail "tried to tag an image that is not a sha pin: $(cat "$log")"
 fi
 

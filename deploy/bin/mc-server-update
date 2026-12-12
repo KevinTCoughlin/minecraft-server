@@ -18,6 +18,7 @@
 # :main moves that tag, and podman cannot find an image with no tag in this
 # repository from repo:tag@digest without asking the registry again. With the
 # tag a rollback needs no network, and the previous image is not dangling.
+# When a commit is rebuilt, the older build becomes repo:sha-<7>-<digest 12>.
 set -euo pipefail
 # shellcheck disable=SC1091 # installed beside this script; shellchecked on its own
 source "$(dirname "$(readlink -f "$0")")/mc-lib.sh"
@@ -32,7 +33,7 @@ for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
         --now) NOW=1 ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -73,7 +74,17 @@ revision=$(podman image inspect --format '{{index .Labels "org.opencontainers.im
 [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || { log "error: ${ref} has no revision label"; exit 1; }
 short=${revision:0:7}
 target="${IMAGE}:sha-${short}@${digest}"
-podman tag "${ref}" "${IMAGE}:sha-${short}"
+keep="${IMAGE}:sha-${short}"
+# A rebuild of the same commit has the same sha tag and another digest.
+# Moving the tag would leave the image that holds it without a name, so that
+# image gets a tag of its own first.
+if podman image exists "${keep}"; then
+    held=$(podman image inspect --format '{{.Digest}}' "${keep}")
+    if [[ "${held}" =~ ^sha256:[0-9a-f]{64}$ && "${held}" != "${digest}" ]]; then
+        podman tag "${keep}" "${keep}-${held:7:12}"
+    fi
+fi
+podman tag "${ref}" "${keep}"
 log "main image: revision ${short}, digest ${digest}"
 
 log "current Image=${current}"

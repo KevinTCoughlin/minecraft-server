@@ -109,7 +109,8 @@ cat > "${prune_home}/.local/state/mc-server-update/minecraft-dev.container.prev"
 Image=ghcr.io/kevintcoughlin/minecraft-server:sha-prev20
 EOF
 # What mc-server-update really writes: tag@digest. The image it names was
-# pulled as :main and lost that tag at the next pull, so it is dangling.
+# deployed before the updater gave each image a sha tag. It had only :main
+# and lost it at the next pull, so it is dangling.
 cat > "${prune_home}/.local/state/mc-server-update/minecraft-alt.container.prev" <<'EOF'
 [Container]
 Image=ghcr.io/kevintcoughlin/minecraft-server:sha-dangprev@sha256:digestdangprev
@@ -156,7 +157,10 @@ jq -n \
         Created: ($now - 40 * $day), Size: $tagged, Containers: 0},
       {Id: "sha256:counted1", Names: ["ghcr.io/example/counted:v1"],
         Created: ($now - 45 * $day), Size: $tagged, Containers: 2},
-      {Id: "sha256:orphan", Names: ["ghcr.io/library/orphan:old"],
+      # podman lists an image once per tag, each time with all its names.
+      {Id: "sha256:orphan", Names: ["ghcr.io/library/orphan:old", "ghcr.io/library/orphan:older"],
+        Created: (($now - 50 * $day) * 1000000000), Size: $tagged, Containers: 0},
+      {Id: "sha256:orphan", Names: ["ghcr.io/library/orphan:old", "ghcr.io/library/orphan:older"],
         Created: (($now - 50 * $day) * 1000000000), Size: $tagged, Containers: 0},
       {Id: "sha256:dangling1", RepoTags: ["<none>:<none>"], Dangling: true,
         Created: ($now - 10 * $day), Size: $dangling_size, Containers: 0},
@@ -287,6 +291,8 @@ for id in sha256:mid16 sha256:old40 sha256:dadold sha256:orphan; do
 done
 grep -F 'removed dangling (sha256:dangling1' <<<"$real_out" >/dev/null \
     || fail "dangling image was not logged: ${real_out}"
+[[ "$(grep -c -F 'sha256:orphan' "$real_log")" == 1 ]] \
+    || fail "an image with two tags was not removed exactly once: $(cat "$real_log")"
 # No -f: podman then refuses an image a container has started using.
 grep -F -x 'image rm -- sha256:dangling1' "$real_log" >/dev/null \
     || fail "dangling image was not removed with a plain image rm: $(cat "$real_log")"

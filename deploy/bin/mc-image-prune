@@ -15,9 +15,9 @@
 #
 # The rollback image is the unused image named by
 # ~/.local/state/mc-server-update/*.prev when that file points at one.
-# mc-server-update pulls :main and pins Image= to tag@digest, so the previous
-# image loses its only tag at the next pull: the rollback image is normally
-# dangling, and a blanket `podman image prune` would delete it.
+# It can be dangling: an image mc-server-update deployed before it gave each
+# one a sha-<7> tag had only :main, and lost it at the next pull. A blanket
+# `podman image prune` would delete it.
 # Otherwise, if the repository still has an image a container or Quadlet
 # uses, the newest other image of that repository is kept.
 set -euo pipefail
@@ -97,7 +97,15 @@ def created_raw:
   elif (.CreatedAt | type) == "string" then .CreatedAt
   else "" end;
 
-(if type == "array" then . elif . == null then [] else [.] end)[]
+# podman lists an image once per tag, each time with all of its names. One
+# record per image, or an image with two tags is counted and removed twice.
+(if type == "array" then . elif . == null then [] else [.] end)
+| group_by(.Id // .ID // "")[]
+| (.[0] + {
+    Names: (map((.Names // [])[]) | unique),
+    RepoTags: (map((.RepoTags // [])[]) | unique),
+    RepoDigests: (map((.RepoDigests // [])[]) | unique)
+  })
 | . as $img
 | (names) as $names
 | (digests) as $digests
