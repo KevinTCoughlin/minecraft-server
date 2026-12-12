@@ -40,6 +40,7 @@ Set the hostname and timezone yourself. mc-dev uses hostname `mc-dev` and `Ameri
 - Podman, the `mc` user, linger, and Quadlet units. The idle-reboot timer is enabled only when the `mc` user already exists.
 - RCON passwords. `mc-rcon` reads `~mc/.config/minecraft-dev/rcon.env` (or `--env-file` / `MC_RCON_ENV`) and refuses a file that is group or world readable. `ops/reboot/rcon.env.example` is the template. Do not commit the filled-in file.
 - Off-box backups. See [`ops/offsite/README.md`](offsite/README.md). `mc-offsite` replaces the older `mc-r2-upload` path. The default target is `none`, which logs one line and exits 0.
+- Podman Quadlet units, the user timers (backup, image update, DeathBanPro update, Chunky, restore test), and the world swap. Those live in [`deploy/`](../deploy/README.md). This script does not install them.
 - The provider console is the way back in if a firewall or sshd change still blocks SSH after the revert timer fires.
 
 ## SSH pass 2
@@ -113,4 +114,4 @@ If `/etc/nftables.conf` already matches and `table inet filter` is loaded, the s
 tests/bootstrap-host.sh
 ```
 
-That runs `bash -n`, `shellcheck` when it is installed, `--dry-run`, and checks the rendered firewall against `ops/firewall/nftables.conf`. `tests/ops-host.sh` covers the pass-2 script, idle reboot, `mc-rcon`, and `mc-offsite`. Neither test needs root or changes the system. CI runs both on the script-portability job and shellchecks every shell script under `ops/` on the build job.
+That runs `bash -n`, `shellcheck` when it is installed, `--dry-run`, and checks the rendered firewall against `ops/firewall/nftables.conf`. `tests/ops-host.sh` covers the pass-2 script, idle reboot, `mc-rcon`, and `mc-offsite`. `tests/deploy.sh` covers the Quadlet deploy scripts. None of these tests need root or change the system. CI runs them on the script-portability job and shellchecks every shell script under `ops/` and `deploy/` on the build job.

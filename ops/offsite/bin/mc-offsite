@@ -47,6 +47,15 @@ file_mode() {
 stamp() { date +%Y-%m-%dT%H:%M:%S%z; }
 
 SCRIPT_BIN="$(script_dir "$0")"
+# Dev archives only, unless the caller opts in. A swap to another world must
+# not upload that world's backups into the dev offsite target. The world env
+# file uses ${MC_BACKUP_DIR:-...}, so a preset MC_BACKUP_DIR still wins (tests).
+# FOLLOW_WORLD wins over a unit-level MC_WORLD=dev pin.
+if [[ "${MC_OFFSITE_FOLLOW_WORLD:-0}" == 1 ]]; then
+    unset MC_WORLD
+elif [[ -z "${MC_WORLD:-}" ]]; then
+    MC_WORLD=dev
+fi
 # mc-lib.sh is installed beside this script and shellchecked on its own.
 # shellcheck disable=SC1091
 source "${SCRIPT_BIN}/mc-lib.sh"

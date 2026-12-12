@@ -10,7 +10,7 @@
 
 Both real targets verify the checksum, keep N daily and M weekly copies, and refuse to upload when space or quota guards say no. It runs as the rootless `mc` user, picks the archive under the shared maintenance lock (hardlinks it so a local prune cannot remove it mid-upload), then uploads without the lock so it never blocks an update window.
 
-This replaces the older `mc-r2-upload` timer. That script is not in this repo. On a host that still has it, disable it (`systemctl --user disable --now mc-r2-upload.timer`). The R2 target uses the same bucket layout (`daily/`, `weekly/`, `.sha256` sidecars), so existing objects keep working. The last result is `~/.local/state/mc-offsite/last` (`mc-offsite --status`). This repo has no `mc status` kit; a host kit that still reads `~/.local/state/mc-r2/last` should read the mc-offsite state file instead.
+This replaces the older `mc-r2-upload` timer. That script is not in this repo, and the upstreamed Quadlet deploy does not add it back. On a host that still has it, disable it (`systemctl --user disable --now mc-r2-upload.timer`). The R2 target uses the same bucket layout (`daily/`, `weekly/`, `.sha256` sidecars), so existing objects keep working. The last result is `~/.local/state/mc-offsite/last` (`mc-offsite --status`). `deploy/host/mc` prints that file from `mc status`. `mc offsite` runs an upload now; `mc r2-upload` is the same command.
 
 Upstream retention defaults are **7 daily and 4 weekly** (`OFFSITE_DAILY_KEEP` / `OFFSITE_WEEKLY_KEEP`). A small receiver should use fewer. `setup-receiver.sh` defaults to **3 daily and 2 weekly**.
 
@@ -26,7 +26,9 @@ runuser -u mc -- env XDG_RUNTIME_DIR=/run/user/$(id -u mc) systemctl --user daem
 runuser -u mc -- env XDG_RUNTIME_DIR=/run/user/$(id -u mc) systemctl --user enable --now mc-offsite.timer
 ```
 
-`mc-lib.sh` must sit next to `mc-offsite`. Both are root-owned so the game user cannot edit them.
+`mc-lib.sh` must sit next to `mc-offsite`. In this repo that path is a symlink to [`deploy/bin/mc-lib.sh`](../../deploy/bin/mc-lib.sh), the world-aware library the backup and update jobs use. `install` copies the file it points at. Both installed copies are root-owned so the game user cannot edit them.
+
+`mc-offsite` sets `MC_WORLD=dev` before it sources the library, and the unit sets the same variable. Offsite copies stay the dev world's `~/backups/minecraft` archives. `MC_OFFSITE_FOLLOW_WORLD=1` follows whichever world is active instead. A backup directory already set in the environment still wins.
 
 The timer fires at 03:45 PT, after `mc-reboot-if-idle` (02:15-03:15) and `mc-backup` (03:30), and before the update window (04:05-07:55). While `OFFSITE_TARGET=none` it only logs "no target configured". `mc-offsite --check` tests the configuration without uploading. `mc-offsite --status` prints the last result.
 

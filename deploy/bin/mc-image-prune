@@ -1,0 +1,390 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Delete old unused Podman images without touching rollback or world images.
+#
+#   mc-image-prune            prune now
+#   mc-image-prune --dry-run  print what would be removed; delete nothing
+#
+# Holds the shared maintenance lock and exits 0 if another job has it, so a
+# timer never races an update, a backup, or a world swap. Always removes
+# dangling images (`podman image prune -f`). A tagged image is removed only
+# when no container uses it, no Quadlet under ~/.config/containers/systemd/
+# references it, it is not a localhost/* build, it is older than 14 days
+# (336h), and it is not that repository's rollback image.
+#
+# The rollback image is the unused image named by
+# ~/.local/state/mc-server-update/*.prev when that file points at one.
+# Otherwise, if the repository still has an image a container or Quadlet
+# uses, the newest other image of that repository is kept.
+set -euo pipefail
+# shellcheck disable=SC1091 # installed beside this script; shellchecked on its own
+source "$(dirname "$(readlink -f "$0")")/mc-lib.sh"
+
+DRY=0
+for a in "$@"; do
+    case "$a" in
+        --dry-run) DRY=1 ;;
+        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        *) echo "unknown argument: $a" >&2; exit 2 ;;
+    esac
+done
+
+mc_lock
+
+if ! command -v podman >/dev/null 2>&1; then
+    log "podman not found"
+    exit 1
+fi
+if ! command -v jq >/dev/null 2>&1; then
+    log "jq not found"
+    exit 1
+fi
+
+QUADLET_DIR="${HOME}/.config/containers/systemd"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/mc-server-update"
+# 14 days. Same cutoff as `podman images --filter until=336h`.
+AGE_HOURS=336
+now=$(date +%s)
+cutoff=$((now - AGE_HOURS * 3600))
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+HAVE_DATE_D=0
+if date -d @0 +%s >/dev/null 2>&1; then
+    HAVE_DATE_D=1
+fi
+
+IMAGE_JQ=$(cat <<'EOF'
+def as_epoch:
+  if type == "number" then
+    if . > 100000000000000000 then (. / 1000000000 | floor)
+    elif . > 100000000000000 then (. / 1000000 | floor)
+    elif . > 100000000000 then (. / 1000 | floor)
+    else floor end
+  elif type == "string" and test("^[0-9]+$") then
+    (tonumber | as_epoch)
+  elif type == "string" and length > 0 then
+    (try (sub("\\.[0-9]+"; "") | fromdateiso8601) catch -1)
+  else -1 end;
+
+def names:
+  [ (.Names // [])[], (.RepoTags // [])[]
+    | select(type == "string" and . != "" and . != "<none>" and . != "<none>:<none>")
+  ] | unique;
+
+def digests:
+  [ (.RepoDigests // [])[], (.Digest // empty | select(type == "string" and . != "")) ] | unique;
+
+def repo_of:
+  if (contains(":") and ((split(":") | last | contains("/")) | not)) then
+    sub(":[^:]*$"; "")
+  else . end;
+
+def created_epoch:
+  if ((.Created | type) == "number") or ((.Created | type) == "string" and ((.Created | length) > 0)) then
+    (.Created | as_epoch)
+  else
+    ((.CreatedAt // "") | as_epoch)
+  end;
+
+def created_raw:
+  if (.Created | type) == "string" then .Created
+  elif (.CreatedAt | type) == "string" then .CreatedAt
+  else "" end;
+
+(if type == "array" then . elif . == null then [] else [.] end)[]
+| . as $img
+| (names) as $names
+| (digests) as $digests
+| {
+    id: ($img.Id // $img.ID // "" | tostring),
+    id_hex: (($img.Id // $img.ID // "" | tostring) | sub("^sha256:"; "")),
+    created: created_epoch,
+    created_raw: created_raw,
+    size: (($img.Size // 0) | floor),
+    dangling: (($names | length) == 0),
+    containers: (($img.Containers // 0) | floor),
+    names: $names,
+    digests: $digests,
+    localhost: ([$names[] | select(startswith("localhost/"))] | length > 0),
+    repos: ([$names[] | repo_of] | unique)
+  }
+EOF
+)
+
+trim() {
+    local s=$1
+    s=${s%%#*}
+    s=${s#"${s%%[![:space:]]*}"}
+    s=${s%"${s##*[![:space:]]}"}
+    printf '%s\n' "$s"
+}
+
+# Image= lines only. Comments and other keys are not references.
+collect_image_keys() {
+    local dest=$1
+    shift
+    local f line
+    {
+        for f in "$@"; do
+            [[ -f "$f" ]] || continue
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                case "$line" in
+                    Image=*|[[:space:]]*Image=*)
+                        trim "${line#*Image=}"
+                        ;;
+                esac
+            done < "$f"
+        done
+    } > "$dest"
+}
+
+ref_matches() {
+    local ref=$1 id_hex=$2 names_json=$3 digests_json=$4
+    local name digest ref_hex
+    ref=$(trim "$ref")
+    [[ -n "$ref" && -n "$id_hex" ]] || return 1
+    ref_hex=${ref#sha256:}
+    if [[ "$ref_hex" == "$id_hex" ]]; then
+        return 0
+    fi
+    if [[ "$ref_hex" =~ ^[0-9a-f]+$ ]] && (( ${#ref_hex} >= 12 )) && [[ "$id_hex" == "$ref_hex"* ]]; then
+        return 0
+    fi
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        if [[ "$ref" == "$name" || "$ref" == "$name@"* ]]; then
+            return 0
+        fi
+    done < <(jq -r '.[]' <<<"$names_json")
+    while IFS= read -r digest; do
+        [[ -n "$digest" ]] || continue
+        if [[ "$ref" == "$digest" || "$ref" == *"@$digest" ]]; then
+            return 0
+        fi
+    done < <(jq -r '.[]' <<<"$digests_json")
+    return 1
+}
+
+refs_hit() {
+    local file=$1 id_hex=$2 names_json=$3 digests_json=$4 ref
+    [[ -f "$file" ]] || return 1
+    while IFS= read -r ref || [[ -n "$ref" ]]; do
+        [[ -n "$ref" ]] || continue
+        if ref_matches "$ref" "$id_hex" "$names_json" "$digests_json"; then
+            return 0
+        fi
+    done < "$file"
+    return 1
+}
+
+human_bytes() {
+    awk -v n="$1" 'BEGIN {
+        if (n < 1024) { printf "%d bytes", n; exit }
+        split("KiB MiB GiB TiB", u, " ")
+        v = n / 1024
+        i = 1
+        while (v >= 1024 && i < 4) { v /= 1024; i++ }
+        printf "%.1f %s", v, u[i]
+    }'
+}
+
+parse_date_d() {
+    local raw=$1 norm
+    [[ "$HAVE_DATE_D" == 1 ]] || return 1
+    norm=${raw% UTC}
+    norm=$(printf '%s\n' "$norm" | sed -E 's/\.[0-9]+//')
+    date -d "$norm" +%s
+}
+
+if ! images_json=$(podman images --format json); then
+    log "podman images --format json failed"
+    exit 1
+fi
+if ! ps_json=$(podman ps -a --format json); then
+    log "podman ps -a --format json failed"
+    exit 1
+fi
+[[ -n "$images_json" && "$images_json" != "null" ]] || images_json='[]'
+[[ -n "$ps_json" && "$ps_json" != "null" ]] || ps_json='[]'
+
+jq -c "$IMAGE_JQ" <<<"$images_json" > "$work/images.ndjson"
+
+quadlet_files=()
+if [[ -d "$QUADLET_DIR" ]]; then
+    while IFS= read -r -d '' f; do
+        quadlet_files+=("$f")
+    done < <(find "$QUADLET_DIR" -type f -print0)
+fi
+collect_image_keys "$work/quadlet.refs" "${quadlet_files[@]}"
+
+prev_files=()
+if [[ -d "$STATE_DIR" ]]; then
+    while IFS= read -r -d '' f; do
+        prev_files+=("$f")
+    done < <(find "$STATE_DIR" -type f -name '*.prev' -print0)
+fi
+collect_image_keys "$work/prev.refs" "${prev_files[@]}"
+
+jq -r '
+  (if type == "array" then . elif . == null then [] else [.] end)[]
+  | (.Image // ""), (.ImageID // "")
+' <<<"$ps_json" | sed '/^$/d' > "$work/container.refs"
+
+: > "$work/records.tsv"
+: > "$work/candidates.tsv"
+while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    id=$(jq -r '.id' <<<"$row")
+    id_hex=$(jq -r '.id_hex' <<<"$row")
+    created=$(jq -r '.created' <<<"$row")
+    created_raw=$(jq -r '.created_raw' <<<"$row")
+    size=$(jq -r '.size' <<<"$row")
+    dangling=$(jq -r '.dangling' <<<"$row")
+    containers=$(jq -r '.containers' <<<"$row")
+    localhost=$(jq -r '.localhost' <<<"$row")
+    label=$(jq -r '.names[0] // "dangling"' <<<"$row")
+    names_json=$(jq -c '.names' <<<"$row")
+    digests_json=$(jq -c '.digests' <<<"$row")
+    [[ -n "$id_hex" ]] || continue
+
+    if [[ "$created" == "-1" && -n "$created_raw" && "$created_raw" != "null" ]]; then
+        if parsed=$(parse_date_d "$created_raw"); then
+            created=$parsed
+        fi
+    fi
+
+    in_use=0
+    pin=0
+    if [[ "$containers" -gt 0 ]] || refs_hit "$work/container.refs" "$id_hex" "$names_json" "$digests_json"; then
+        in_use=1
+    fi
+    if refs_hit "$work/quadlet.refs" "$id_hex" "$names_json" "$digests_json"; then
+        in_use=1
+    fi
+    if [[ "$in_use" == 0 ]] && refs_hit "$work/prev.refs" "$id_hex" "$names_json" "$digests_json"; then
+        pin=1
+    fi
+
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$id_hex" "$id" "$created" "$size" "$dangling" "$localhost" "$in_use" "$label" \
+        >> "$work/records.tsv"
+
+    if [[ "$dangling" == "true" || "$localhost" == "true" ]]; then
+        continue
+    fi
+    while IFS= read -r repo; do
+        [[ -n "$repo" ]] || continue
+        printf '%s\t%s\t%s\t%s\t%s\n' "$repo" "$created" "$id_hex" "$pin" "$in_use" \
+            >> "$work/candidates.tsv"
+    done < <(jq -r '.repos[]' <<<"$row")
+done < "$work/images.ndjson"
+
+awk '
+BEGIN { FS = "\t" }
+NF < 5 { next }
+{
+    repo = $1
+    created = $2 + 0
+    id = $3
+    pin = $4 + 0
+    in_use = $5 + 0
+    seen[repo] = 1
+    if (in_use == 1) used[repo] = 1
+    if (pin == 1 && in_use == 0) {
+        if (!(repo in pin_created) || created > pin_created[repo]) {
+            pin_created[repo] = created
+            pin_id[repo] = id
+        }
+    }
+    if (in_use == 0) {
+        if (!(repo in free_created) || created > free_created[repo]) {
+            free_created[repo] = created
+            free_id[repo] = id
+        }
+    }
+}
+END {
+    for (repo in seen) {
+        if ((repo in pin_id) && pin_id[repo] != "")
+            print pin_id[repo]
+        else if ((repo in used) && (repo in free_id) && free_id[repo] != "")
+            print free_id[repo]
+    }
+}
+' "$work/candidates.tsv" | sort -u > "$work/rollback.ids"
+
+freed=0
+count=0
+: > "$work/remove.tsv"
+while IFS=$'\t' read -r id_hex id created size dangling localhost in_use label; do
+    [[ -n "${id_hex:-}" ]] || continue
+    if [[ "$dangling" == "true" ]]; then
+        # prune -f leaves a dangling image that a container still uses.
+        if [[ "$in_use" == "1" ]]; then
+            continue
+        fi
+        printf '%s\t%s\t%s\t%s\n' "$id" "$size" "$label" dangling >> "$work/remove.tsv"
+        freed=$((freed + size))
+        count=$((count + 1))
+        continue
+    fi
+    if [[ "$localhost" == "true" || "$in_use" == "1" ]]; then
+        continue
+    fi
+    old=0
+    if [[ "$created" -ge 0 && "$created" -lt "$cutoff" ]]; then
+        old=1
+    fi
+    if grep -F -x -q -- "$id_hex" "$work/rollback.ids"; then
+        if [[ "$old" == 1 ]]; then
+            log "keeping ${label} (${id}): rollback image"
+        fi
+        continue
+    fi
+    if [[ "$old" != 1 ]]; then
+        continue
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$id" "$size" "$label" tagged >> "$work/remove.tsv"
+    freed=$((freed + size))
+    count=$((count + 1))
+done < "$work/records.tsv"
+
+if (( DRY )); then
+    while IFS=$'\t' read -r id size label kind; do
+        [[ -n "${id:-}" && -n "${kind:-}" ]] || continue
+        log "would remove ${label} (${id}, ${size} bytes)"
+    done < "$work/remove.tsv"
+    log "DRY RUN: would run podman image prune -f"
+    log "DRY RUN: ${count} image(s), ${freed} bytes ($(human_bytes "$freed")); nothing deleted"
+    exit 0
+fi
+
+if ! prune_out=$(podman image prune -f 2>&1); then
+    log "podman image prune -f failed: ${prune_out}"
+    exit 1
+fi
+if [[ -n "$prune_out" ]]; then
+    log "podman image prune -f: ${prune_out//$'\n'/ | }"
+fi
+
+rm_failed=0
+while IFS=$'\t' read -r id size label kind; do
+    [[ -n "${id:-}" ]] || continue
+    if [[ "$kind" == "dangling" ]]; then
+        log "removed ${label} (${id}, ${size} bytes)"
+        continue
+    fi
+    if rm_out=$(podman image rm -f -- "$id" 2>&1); then
+        log "removed ${label} (${id}, ${size} bytes)"
+    else
+        log "error: podman image rm ${id} failed: ${rm_out}"
+        freed=$((freed - size))
+        count=$((count - 1))
+        rm_failed=1
+    fi
+done < "$work/remove.tsv"
+
+log "reclaimed ${freed} bytes ($(human_bytes "$freed")) from ${count} image(s)"
+exit "$rm_failed"
