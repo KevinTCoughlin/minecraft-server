@@ -44,6 +44,9 @@ jobs:
       - name: Test host ops scripts
         run: tests/ops-host.sh
 
+      - name: Test VPS deploy scripts
+        run: tests/deploy.sh
+
       - name: Test entrypoint stop before ready
         if: runner.os == 'Linux'
         run: tests/entrypoint-stop.sh
@@ -98,7 +101,7 @@ jobs:
                 fi
                 ;;
             esac
-          done < <(find setup.sh scripts ops tests docker/entrypoint.sh -type f | sort)
+          done < <(find setup.sh scripts ops tests docker/entrypoint.sh deploy -type f | sort)
           bash -n "${shell_files[@]}"
           shellcheck "${shell_files[@]}"
 

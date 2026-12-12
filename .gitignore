@@ -58,6 +58,7 @@ Thumbs.db
 rcon.env
 offsite.env
 r2.env
+deploy/world/*.env
 
 # Backups
 backups/

@@ -175,6 +175,22 @@ chmod 755 "${WORK}/mcrcon"
 listed="$(PATH="${WORK}:${PATH}" "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "$tight" list)"
 [[ "$listed" == "There are 1 of a max of 20 players online:" ]] || fail "mc-rcon output: ${listed}"
 
+# Remaining words are one RCON command. mcrcon would otherwise send "save-all"
+# and "flush" as two commands.
+cat > "${WORK}/mcrcon" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$#" > "${MCRCON_ARGS:?}"
+printf '%s\n' "$@" >> "${MCRCON_ARGS:?}"
+printf '%s\n' ok
+EOF
+chmod 755 "${WORK}/mcrcon"
+args_file="${WORK}/mcrcon.args"
+joined="$(MCRCON_ARGS="$args_file" PATH="${WORK}:${PATH}" \
+    "$ROOT_DIR/ops/reboot/mc-rcon" --env-file "$tight" save-all flush)"
+[[ "$joined" == "ok" ]] || fail "joined mc-rcon did not run: ${joined}"
+[[ "$(head -n 1 "$args_file")" == "7" ]] || fail "mc-rcon split the command across mcrcon arguments"
+[[ "$(tail -n 1 "$args_file")" == "save-all flush" ]] || fail "mc-rcon did not join the command words"
+
 # Pass 2 dry-run refuses login methods and a port change, and skips ssh on request.
 "$ROOT_DIR/ops/harden-extra.sh" --help >/dev/null
 if HARDEN_REVERT_AFTER=1s "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then

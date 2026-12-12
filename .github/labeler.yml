@@ -48,7 +48,7 @@ fart-plugin:
 # Scripts
 scripts:
   - changed-files:
-      - any-glob-to-any-file: ['scripts/**', '*.sh']
+      - any-glob-to-any-file: ['scripts/**', 'deploy/**', '*.sh']
 
 # Server Configuration
 server:

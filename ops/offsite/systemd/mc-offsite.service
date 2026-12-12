@@ -4,6 +4,9 @@ Description=Off-box copy of the newest minecraft-dev backup (ssh or R2 target; s
 
 [Service]
 Type=oneshot
+# Pin to the dev world. mc-offsite also defaults MC_WORLD=dev; set
+# MC_OFFSITE_FOLLOW_WORLD=1 to copy whichever world is active.
+Environment=MC_WORLD=dev
 ExecStart=%h/.local/bin/mc-offsite
 Nice=15
 IOSchedulingClass=idle
