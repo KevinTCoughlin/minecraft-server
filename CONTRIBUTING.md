@@ -125,6 +125,9 @@ tests/jvm-opts.sh
 # Compact object header harness (copy-only safety, parsers, stubbed run)
 tests/compact-headers.sh
 
+# Boot the pinned Paper build in a scratch directory with the plugin jars
+./gradlew build && tests/paper-plugin-boot.sh
+
 # Run tests for specific plugin
 ./gradlew :plugins:blackjack-plugin:test
 
