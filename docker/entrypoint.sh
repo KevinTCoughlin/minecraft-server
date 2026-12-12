@@ -29,7 +29,8 @@ READY_FLAG=/tmp/minecraft-server-ready
 STOP_FLAG=/tmp/minecraft-stop-requested
 STOP_LOCK=/tmp/minecraft-stop-once
 # Seconds to wait after "stop" before deciding the server ignored it.
-# MC_STOP_RETRY_SECONDS is for tests.
+# MC_STOP_RETRY_SECONDS is for tests. The wait is measured in milliseconds:
+# date +%s can make a 2s wait look elapsed after a little more than 1s.
 STOP_RETRY_SECONDS="${MC_STOP_RETRY_SECONDS:-2}"
 if [[ ! "$STOP_RETRY_SECONDS" =~ ^[0-9]+$ ]]; then
     echo "MC_STOP_RETRY_SECONDS must be a non-negative integer" >&2
@@ -162,17 +163,29 @@ server_is_ready() {
     return 1
 }
 
+# Milliseconds since the epoch. GNU date; whole seconds if %N is unavailable.
+now_ms() {
+    local ms
+    ms=$(date +%s%3N 2>/dev/null || true)
+    if [[ "$ms" =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$ms"
+    else
+        printf '%s000\n' "$(date +%s)"
+    fi
+}
+
 # True once the server has logged that it is shutting down. A second "stop"
 # after this can error, so callers must not write one.
 shutdown_logged() {
     local log_file="$DATA_DIR/logs/latest.log"
-    [[ -f "$log_file" ]] && grep -q -E 'Stopping server|Saving players|Saving worlds|All dimensions are saved' "$log_file" 2>/dev/null
+    # Paper logs "Stopping the server". "Stopping server" is the older line.
+    [[ -f "$log_file" ]] && grep -q -E 'Stopping the server|Stopping server|Saving players|Saving worlds|All dimensions are saved' "$log_file" 2>/dev/null
 }
 
 # One "stop". mkdir is atomic across the trap and the watcher.
 send_stop_once() {
     if mkdir "$STOP_LOCK" 2>/dev/null; then
-        date +%s >"$STOP_LOCK/at" || true
+        now_ms >"$STOP_LOCK/at" || true
         # "stop" runs the normal server shutdown, which saves the world.
         printf 'stop\n' >"$FIFO" || true
         return 0
@@ -204,14 +217,25 @@ maybe_retry_stop() {
     [[ -f "$STOP_LOCK/at" ]] || return 0
     local sent_at now
     sent_at=$(<"$STOP_LOCK/at")
-    now=$(date +%s)
-    if [[ $((now - sent_at)) -lt $STOP_RETRY_SECONDS ]]; then
+    now=$(now_ms)
+    if [[ ! "$sent_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]]; then
+        return 0
+    fi
+    if [[ $((now - sent_at)) -lt $((STOP_RETRY_SECONDS * 1000)) ]]; then
         return 0
     fi
     if [[ -z "$JAVA_PID" ]] || ! kill -0 "$JAVA_PID" 2>/dev/null; then
         return 0
     fi
+    # Shutdown may have been logged while the clock was read.
+    if shutdown_logged; then
+        mkdir "${STOP_LOCK}.retry" 2>/dev/null || true
+        return 0
+    fi
     if mkdir "${STOP_LOCK}.retry" 2>/dev/null; then
+        if shutdown_logged; then
+            return 0
+        fi
         printf 'stop\n' >"$FIFO" || true
     fi
 }

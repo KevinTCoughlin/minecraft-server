@@ -12,6 +12,7 @@
 #   mc offsite-check             mc-offsite --check (no upload)
 #   mc update [--dry-run|--now]  roll onto ghcr.io/kevintcoughlin/minecraft-server:main when idle
 #   mc plugin-update [--dry-run|--now]  newest DeathBanPro release when idle
+#   mc image-prune [--dry-run]   prune old unused images; keep rollback and Quadlet images
 #   mc reboot-check              dry run of the idle reboot decision
 #   mc motd                      short summary used in the login banner
 #   mc world [<name>|list]       show worlds, or swap to <name> (idle only, backs up first)
@@ -102,9 +103,10 @@ case "${1:-status}" in
     offsite-check) as_mc "${BIN}/mc-offsite" --check ;;
     update) shift; as_mc "${BIN}/mc-server-update" "${@:---dry-run}" ;;
     plugin-update) shift; as_mc "${BIN}/mc-plugin-update" "${@:---dry-run}" ;;
+    image-prune) shift; as_mc "${BIN}/mc-image-prune" "$@" ;;
     world) shift; as_mc "${BIN}/mc-world" "$@" ;;
     swap) shift; [[ $# -gt 0 ]] || { echo "usage: mc swap <name>" >&2; exit 2; }; as_mc "${BIN}/mc-world" "$@" ;;
     reboot-check) /usr/local/sbin/mc-reboot-if-idle --dry-run ;;
-    -h|--help|help) sed -n '3,18p' "$0" ;;
+    -h|--help|help) sed -n '3,19p' "$0" ;;
     *) echo "unknown command: $1 (mc help)" >&2; exit 2 ;;
 esac

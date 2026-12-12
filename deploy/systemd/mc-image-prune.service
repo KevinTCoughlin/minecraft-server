@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=Prune dangling and old unused Podman images
+Documentation=file://%h/deploy/README.md
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/mc-image-prune
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800
+SyslogIdentifier=mc-image-prune

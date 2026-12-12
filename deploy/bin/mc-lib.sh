@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Shared helpers for the rootless maintenance scripts. Sourced, not executed.
 # Installed as ~/.local/bin/mc-lib.sh beside mc-backup, mc-world, mc-server-update,
-# mc-plugin-update, mc-chunky-idle, mc-restore-test, and mc-offsite.
+# mc-plugin-update, mc-chunky-idle, mc-image-prune, mc-restore-test, and mc-offsite.
 #
 # One world runs at a time. Per-world settings live in ~/.config/mc-world/<name>.env
 # (templates: deploy/world/*.env.example). No state file means "dev".

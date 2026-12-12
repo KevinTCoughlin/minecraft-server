@@ -29,9 +29,11 @@ assert_eq() {
     fi
 }
 
+# grep -q exits at the first match and closes the pipe. With pipefail that
+# SIGPIPE is a failed command, so a hit in a large file looks like a miss.
 assert_contains() {
     local desc="$1" haystack="$2" needle="$3"
-    if ! printf '%s\n' "$haystack" | grep -F -q -- "$needle"; then
+    if ! grep -F -q -- "$needle" <<< "$haystack"; then
         printf '%s\n' "$haystack" >&2
         fail "missing ($desc): $needle"
     fi
@@ -39,7 +41,7 @@ assert_contains() {
 
 assert_not_contains() {
     local desc="$1" haystack="$2" needle="$3"
-    if printf '%s\n' "$haystack" | grep -F -q -- "$needle"; then
+    if grep -F -q -- "$needle" <<< "$haystack"; then
         printf '%s\n' "$haystack" >&2
         fail "unexpected ($desc): $needle"
     fi

@@ -45,6 +45,8 @@ if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s bash "${ROOT_DIR}/ops/offsite/bin/mc-offsite" "${ROOT_DIR}/ops/reboot/mc-rcon"
 fi
 
+"${ROOT_DIR}/tests/image-prune.sh"
+
 lib="${ROOT_DIR}/ops/offsite/bin/mc-lib.sh"
 [[ -L "$lib" ]] || fail "ops/offsite/bin/mc-lib.sh should be a symlink to the deploy library"
 resolved="$(readlink -f "$lib")"
