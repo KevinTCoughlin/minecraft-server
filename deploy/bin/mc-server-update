@@ -19,6 +19,11 @@
 # repository from repo:tag@digest without asking the registry again. With the
 # tag a rollback needs no network, and the previous image is not dangling.
 # When a commit is rebuilt, the older build becomes repo:sha-<7>-<digest 12>.
+#
+# An image that failed its health check and was rolled back is not tried
+# again the same day (PT): the timer fires every 20 minutes, and each try
+# is two restarts and a pre-update backup. The next day's window tries it
+# once more, a new image is tried at once, and --now always tries.
 set -euo pipefail
 # shellcheck disable=SC1091 # installed beside this script; shellchecked on its own
 source "$(dirname "$(readlink -f "$0")")/mc-lib.sh"
@@ -28,12 +33,14 @@ REPO="${MC_UPDATE_REPO:-KevinTCoughlin/minecraft-server}"
 IMAGE="${MC_UPDATE_IMAGE:-ghcr.io/kevintcoughlin/minecraft-server}"
 MANUAL_RE="${MC_UPDATE_MANUAL_RE:-\[skip deploy\]|\[manual\]}"
 STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/mc-server-update"
+# "<digest> <YYYY-MM-DD PT> <sha-7>" of the last image that was rolled back.
+FAILED="${STATE_DIR}/failed"
 DRY=0; NOW=0
 for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
         --now) NOW=1 ;;
-        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -95,6 +102,20 @@ if [[ "${current}" == *"@${digest}" ]]; then
     ((DRY)) || exit 0
 fi
 
+failed_digest=""; failed_day=""
+if [[ -f "${FAILED}" ]]; then
+    read -r failed_digest failed_day _ < "${FAILED}" || true
+fi
+today=$(TZ=America/Los_Angeles date +%F)
+if [[ "${failed_digest}" == "${digest}" && "${failed_day}" == "${today}" ]]; then
+    if ((NOW)); then
+        log "${short} failed its health check earlier today; --now given, trying again"
+    else
+        log "${short} failed its health check earlier today and was rolled back; not trying it again today (--now tries now)"
+        exit 0
+    fi
+fi
+
 message=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}" | jq -r '.commit.message')
 if [[ "${message}" =~ ${MANUAL_RE} ]]; then
     log "commit ${short} is marked [skip deploy]/[manual]; not updating"
@@ -136,10 +157,12 @@ systemctl --user daemon-reload
 log "rolling to ${target}"
 if mc_restart_healthy; then
     printf '%s %s %s\n' "$(date -Is)" "${short}" "${digest}" >> "${STATE_DIR}/history"
+    rm -f "${FAILED}"
     log "update to ${short} done"
     exit 0
 fi
 
+printf '%s %s %s\n' "${digest}" "${today}" "${short}" > "${FAILED}"
 log "health check failed; rolling back to ${current}"
 cp -p "${STATE_DIR}/minecraft-dev.container.prev" "${MC_QUADLET}"
 systemctl --user daemon-reload
