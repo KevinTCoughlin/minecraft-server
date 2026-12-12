@@ -58,7 +58,7 @@ Edit `docker-compose.yml` to customize:
 
 - **Memory**: container limit `mem_limit` (default 6G). On the itzg image the heap is 75% of that limit (`INIT_MEMORY` / `MAX_MEMORY`). The custom image uses the same percentage when a limit is set, and accepts `MEMORY` (`2G`, `4G`, `auto`, or `75%`). With no limit it picks a safe default heap instead of refusing to start. See [How much memory?](../README.md#how-much-memory).
 - **Configs**: on first start, `prepare-data` copies `server.properties`, `bukkit.yml`, `spigot.yml`, and the Paper world defaults into the data volume. itzg then turns RCON on in that copy so `docker stop` can save the world. Port 25575 is not published. The files in `server/` are not modified.
-- **Version**: `VERSION` environment variable (default: 26.4) and `PAPER_BUILD` (default: 62)
+- **Version**: `VERSION` environment variable (default: 26.3) and `PAPER_BUILD` (default: 273)
 - **Server Settings**: Various `SERVER_*` environment variables
 - **Ports**: Change port mappings if needed
 
@@ -66,7 +66,7 @@ Edit `docker-compose.yml` to customize:
 
 The custom Dockerfile:
 
-1. **Downloads Paper** - Fetches the pinned Paper 26.4 build from Paper's Fill v3 API
+1. **Downloads Paper** - Fetches the pinned Paper 26.3 build from Paper's Fill v3 API
 2. **Multi-stage build** - Smaller final image
 3. **Security hardened** - Non-root user, read-only root, dropped capabilities, digest-pinned base image
 4. **Eclipse Temurin** - Uses Eclipse Foundation's OpenJDK
@@ -74,14 +74,14 @@ The custom Dockerfile:
 
 Build arguments:
 
-- `MC_VERSION` - Minecraft version to download (default: 26.4)
-- `PAPER_BUILD` - Paper build number (default: 62)
+- `MC_VERSION` - Minecraft version to download (default: 26.3)
+- `PAPER_BUILD` - Paper build number (default: 273)
 
 Example:
 
 ```bash
-docker build -f docker/Dockerfile -t minecraft-server:26.4 \
-  --build-arg MC_VERSION=26.4 --build-arg PAPER_BUILD=62 .
+docker build -f docker/Dockerfile -t minecraft-server:26.3 \
+  --build-arg MC_VERSION=26.3 --build-arg PAPER_BUILD=273 .
 ```
 
 ## Eclipse Temurin

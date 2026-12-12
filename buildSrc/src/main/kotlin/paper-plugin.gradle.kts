@@ -5,7 +5,7 @@ plugins {
     id("com.gradleup.shadow")
 }
 
-// Paper 26.4 plugins are built and run on Java 25. Java 21 cannot load this API.
+// Paper 26.3 plugins are built and run on Java 25. Java 21 cannot load this API.
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(25))

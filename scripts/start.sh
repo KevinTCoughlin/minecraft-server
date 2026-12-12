@@ -51,7 +51,7 @@ else
 fi
 
 # Paper 26.x needs Java 25. Java 21 is accepted only for an explicitly tracked older line.
-# A missing version file follows update-paper.sh and downloads 26.4.
+# A missing version file follows update-paper.sh and downloads 26.3.
 REQUIRED_JAVA=25
 if [[ -s ".paper-version" ]]; then
     TRACKED_MC=$(<".paper-version")

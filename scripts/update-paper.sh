@@ -16,7 +16,7 @@ if [[ -s "${SERVER_DIR}/.paper-version" ]]; then
     TRACKED_BUILD=$(<"${SERVER_DIR}/.paper-version")
     TRACKED_VERSION="${TRACKED_BUILD%-*}"
 fi
-MC_VERSION="${MC_VERSION:-${TRACKED_VERSION:-26.4}}"
+MC_VERSION="${MC_VERSION:-${TRACKED_VERSION:-26.3}}"
 
 # Hot swap mode: update JAR while server is running (requires restart)
 HOT_SWAP="${HOT_SWAP:-false}"
@@ -104,7 +104,7 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: $(basename "$0") [OPTIONS]"
             echo ""
             echo "Options:"
-            echo "  -v, --version VERSION  Specific MC version (e.g., 26.4)"
+            echo "  -v, --version VERSION  Specific MC version (e.g., 26.3)"
             echo "  -l, --latest           Latest stable release"
             echo "  -s, --snapshot         Latest version (including snapshots)"
             echo "  -H, --hot-swap         Prepare for hot swap (atomic update)"
