@@ -13,6 +13,12 @@
 # humans=0; unknown counts as busy). Then: backup, rewrite Image= to
 # repo:sha-<7>@digest, restart, health check. A failed health check restores
 # the previous Image= line and restarts on it.
+#
+# Every image this script deploys keeps a local repo:sha-<7> tag. Pulling
+# :main moves that tag, and podman cannot find an image with no tag in this
+# repository from repo:tag@digest without asking the registry again. With the
+# tag a rollback needs no network, and the previous image is not dangling.
+# When a commit is rebuilt, the older build becomes repo:sha-<7>-<digest 12>.
 set -euo pipefail
 # shellcheck disable=SC1091 # installed beside this script; shellchecked on its own
 source "$(dirname "$(readlink -f "$0")")/mc-lib.sh"
@@ -27,7 +33,7 @@ for a in "$@"; do
     case "$a" in
         --dry-run) DRY=1 ;;
         --now) NOW=1 ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
@@ -51,6 +57,14 @@ gh_api() {
         -H "User-Agent: mc-server-update" -H "X-GitHub-Api-Version: 2022-11-28" "$1"
 }
 
+current=$(sed -n 's/^Image=//p' "${MC_QUADLET}" | head -1)
+# Tag the running image before the pull takes :main away from it. Images
+# deployed before this script tagged them have only :main.
+if [[ "${current}" =~ ^${IMAGE}:sha-[0-9a-f]+@sha256:[0-9a-f]{64}$ ]] \
+    && podman image exists "${current}"; then
+    podman tag "${current}" "${current%@*}"
+fi
+
 ref="${IMAGE}:main"
 log "pulling ${ref}"
 podman pull -q "${ref}" >/dev/null
@@ -60,9 +74,19 @@ revision=$(podman image inspect --format '{{index .Labels "org.opencontainers.im
 [[ "${revision}" =~ ^[0-9a-f]{40}$ ]] || { log "error: ${ref} has no revision label"; exit 1; }
 short=${revision:0:7}
 target="${IMAGE}:sha-${short}@${digest}"
+keep="${IMAGE}:sha-${short}"
+# A rebuild of the same commit has the same sha tag and another digest.
+# Moving the tag would leave the image that holds it without a name, so that
+# image gets a tag of its own first.
+if podman image exists "${keep}"; then
+    held=$(podman image inspect --format '{{.Digest}}' "${keep}")
+    if [[ "${held}" =~ ^sha256:[0-9a-f]{64}$ && "${held}" != "${digest}" ]]; then
+        podman tag "${keep}" "${keep}-${held:7:12}"
+    fi
+fi
+podman tag "${ref}" "${keep}"
 log "main image: revision ${short}, digest ${digest}"
 
-current=$(sed -n 's/^Image=//p' "${MC_QUADLET}" | head -1)
 log "current Image=${current}"
 same=0
 if [[ "${current}" == *"@${digest}" ]]; then
