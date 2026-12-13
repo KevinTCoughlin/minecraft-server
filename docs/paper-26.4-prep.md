@@ -109,7 +109,7 @@ Commit `f728a12` ("Fix respawn radius only covering part of the square", #14390)
 
 ## First-party plugins
 
-`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn.
+`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `paintball-announcer-plugin` was added after that. It registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present, and it does not listen for damage, potions, or respawn. The boot check includes it. RPE Paintball is not in the boot directory, so the announcer enables and stays dormant.
 
 | Concern | Result |
 | --- | --- |

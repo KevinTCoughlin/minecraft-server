@@ -110,7 +110,8 @@ minecraft-server/
 │   ├── blackjack-plugin/     # Blackjack minigame (LiteCommands)
 │   ├── example-plugin/       # Sample Kotlin plugin
 │   ├── fart-plugin/          # /fart sound effect
-│   └── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
+│   ├── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
+│   └── paintball-announcer-plugin/ # UT, Quake, and Source callouts for RPE Paintball
 ├── ops/                       # Debian VPS host bootstrap, idle reboot, offsite backups
 ├── deploy/                    # Rootless Podman Quadlet, user timers, world swap
 ├── scripts/                   # Management scripts
@@ -252,6 +253,13 @@ On login, waits for Geyser and RP Engine, runs `/pb join <arena>` as the player,
 
 See [plugins/paintball-autojoin-plugin/README.md](plugins/paintball-autojoin-plugin/README.md) for config and permissions.
 
+#### PaintballAnnouncer
+Plays Unreal Tournament, Quake, and Source announcer callouts from RPE Paintball's public game events. Vanilla Minecraft sounds work for Java and Bedrock players. `sound-pack: custom` switches each cue to a namespaced sound such as `announcer:ut.first_blood`. RPE Paintball is a soft dependency, so the server still boots when it is absent and the announcer stays dormant.
+
+**Commands**: `/pba reload`, `/pba test <cue>`
+
+See [plugins/paintball-announcer-plugin/README.md](plugins/paintball-announcer-plugin/README.md) for cues, config, and permissions.
+
 ### Building Plugins
 
 ```bash
@@ -278,6 +286,12 @@ See [plugins/paintball-autojoin-plugin/README.md](plugins/paintball-autojoin-plu
 
 # Build and copy to server/plugins/
 ./gradlew :plugins:paintball-autojoin-plugin:deployToServer
+
+# Build the paintball announcer
+./gradlew :plugins:paintball-announcer-plugin:build
+
+# Build and copy to server/plugins/
+./gradlew :plugins:paintball-announcer-plugin:deployToServer
 ```
 
 ### Creating a New Plugin

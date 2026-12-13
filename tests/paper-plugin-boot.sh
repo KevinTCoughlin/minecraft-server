@@ -23,7 +23,7 @@
 #   MC_VERSION, PAPER_BUILD  Paper build to boot. Default: server/.paper-version.
 #   PAPER_SHA256      SHA-256 the jar must have. Default: the one Fill publishes.
 #   EXPECTED_PLUGINS  Plugin names that must enable.
-#                     Default: "BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin".
+#                     Default: "BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin PaintballAnnouncer".
 #   BOOT_DIR          Scratch directory. It must be empty or not exist, and is
 #                     kept. Default: a temporary directory, removed on exit.
 #   SERVER_PORT       Loopback port. Default: a random port from 20000 to 39999.
@@ -38,7 +38,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API_URL="https://fill.papermc.io/v3"
 API_ORIGIN="https://fill.papermc.io"
 USER_AGENT="${PAPER_USER_AGENT:-minecraft-server-plugin-boot/1.0 (https://github.com/KevinTCoughlin/minecraft-server)}"
-EXPECTED_PLUGINS="${EXPECTED_PLUGINS:-BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin}"
+EXPECTED_PLUGINS="${EXPECTED_PLUGINS:-BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin PaintballAnnouncer}"
 SERVER_PORT="${SERVER_PORT:-$((20000 + RANDOM % 20000))}"
 MAX_RAM="${MAX_RAM:-1G}"
 STARTUP_TIMEOUT="${STARTUP_TIMEOUT:-300}"

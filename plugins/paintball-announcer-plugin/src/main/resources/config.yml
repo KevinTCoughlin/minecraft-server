@@ -1,0 +1,213 @@
+# PaintballAnnouncer
+# Vanilla sounds work on Java and Bedrock with no resource pack.
+# sound-pack: custom plays each cue's custom-sound key instead
+# (for example announcer:ut.first_blood). Drop the .ogg files into the
+# RP Engine pack, then /pba reload. A cue can set pack: vanilla or pack: custom
+# to override the global choice. Pitch stays between 0.5 and 2. Volume stays
+# between 0 and 4. Title times are ticks (20 ticks = 1 second), capped at 200.
+#
+# Placeholders: {killer} {victim} {actor} {team} {champion} {flag} {weapon} {mode}
+# Set enabled: false (then /pba reload) to turn callouts off without removing the jar.
+# announce-bot-kills: false keeps bot-versus-bot splats off the screen. A human
+# killer or a human victim is still announced. The hit beep is only for a human shooter.
+
+enabled: true
+sound-pack: vanilla
+announce-bot-kills: false
+
+titles:
+  fade-in-ticks: 5
+  stay-ticks: 30
+  fade-out-ticks: 8
+
+cues:
+  hit:
+    enabled: true
+    title: ""
+    subtitle: ""
+    sound: ENTITY_ARROW_HIT_PLAYER
+    custom-sound: "announcer:quake.hit_beep"
+    volume: 0.5
+    pitch: 1.5
+    lethal-pitch: 2.0
+    color: white
+  first_blood:
+    enabled: true
+    title: "FIRST BLOOD!"
+    subtitle: "{killer}"
+    sound: ENTITY_PLAYER_LEVELUP
+    custom-sound: "announcer:ut.first_blood"
+    volume: 1.0
+    pitch: 0.75
+    color: red
+  double_kill:
+    enabled: true
+    title: "DOUBLE KILL!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BELL
+    custom-sound: "announcer:ut.double_kill"
+    volume: 1.0
+    pitch: 1.0
+    color: gold
+  triple_kill:
+    enabled: true
+    title: "TRIPLE KILL!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BELL
+    custom-sound: "announcer:ut.triple_kill"
+    volume: 1.0
+    pitch: 1.25
+    color: yellow
+  multi_kill:
+    enabled: true
+    title: "MULTI KILL!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BELL
+    custom-sound: "announcer:ut.multi_kill"
+    volume: 1.0
+    pitch: 1.5
+    color: green
+  ultra_kill:
+    enabled: true
+    title: "ULTRA KILL!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BELL
+    custom-sound: "announcer:ut.ultra_kill"
+    volume: 1.0
+    pitch: 1.75
+    color: aqua
+  monster_kill:
+    enabled: true
+    title: "MONSTER KILL!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BELL
+    custom-sound: "announcer:ut.monster_kill"
+    volume: 1.0
+    pitch: 2.0
+    color: light_purple
+  killing_spree:
+    enabled: true
+    title: "KILLING SPREE!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.killing_spree"
+    volume: 1.0
+    pitch: 1.0
+    color: gold
+  rampage:
+    enabled: true
+    title: "RAMPAGE!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.rampage"
+    volume: 1.0
+    pitch: 1.25
+    color: gold
+  dominating:
+    enabled: true
+    title: "DOMINATING!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.dominating"
+    volume: 1.0
+    pitch: 1.5
+    color: red
+  unstoppable:
+    enabled: true
+    title: "UNSTOPPABLE!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.unstoppable"
+    volume: 1.0
+    pitch: 1.75
+    color: dark_red
+  godlike:
+    enabled: true
+    title: "GODLIKE!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.godlike"
+    volume: 1.0
+    pitch: 2.0
+    color: light_purple
+  shutdown:
+    enabled: true
+    title: "SHUTDOWN!"
+    subtitle: "{killer}"
+    sound: BLOCK_NOTE_BLOCK_BASS
+    custom-sound: "announcer:ut.shutdown"
+    volume: 1.0
+    pitch: 0.5
+    color: dark_red
+  match_start:
+    enabled: true
+    title: "GO! GO! GO!"
+    subtitle: "FIGHT!"
+    sound: BLOCK_BELL_USE
+    custom-sound: "announcer:source.round_start"
+    volume: 1.0
+    pitch: 1.25
+    color: green
+  match_victory:
+    enabled: true
+    title: "{team} WINS!"
+    subtitle: "VICTORY!"
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    custom-sound: "announcer:ut.victory"
+    volume: 1.0
+    pitch: 1.0
+    color: gold
+  match_champion:
+    enabled: true
+    title: "{champion} WINS!"
+    subtitle: "CHAMPION!"
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    custom-sound: "announcer:ut.champion"
+    volume: 1.0
+    pitch: 1.25
+    color: gold
+  match_draw:
+    enabled: true
+    title: "DRAW!"
+    subtitle: "Even match!"
+    sound: BLOCK_NOTE_BLOCK_BASS
+    custom-sound: "announcer:ut.draw"
+    volume: 1.0
+    pitch: 0.75
+    color: yellow
+  flag_taken:
+    enabled: true
+    title: "FLAG TAKEN!"
+    subtitle: "{actor}"
+    sound: BLOCK_NOTE_BLOCK_BIT
+    custom-sound: "announcer:ut.flag_taken"
+    volume: 1.0
+    pitch: 1.5
+    color: aqua
+  flag_dropped:
+    enabled: true
+    title: "FLAG DROPPED!"
+    subtitle: "{actor}"
+    sound: BLOCK_NOTE_BLOCK_BASS
+    custom-sound: "announcer:ut.flag_dropped"
+    volume: 1.0
+    pitch: 0.75
+    color: gray
+  flag_returned:
+    enabled: true
+    title: "FLAG RETURNED!"
+    subtitle: "{actor}"
+    sound: BLOCK_NOTE_BLOCK_CHIME
+    custom-sound: "announcer:ut.flag_returned"
+    volume: 1.0
+    pitch: 1.25
+    color: green
+  flag_capture:
+    enabled: true
+    title: "FLAG CAPTURED!"
+    subtitle: "{actor}"
+    sound: UI_TOAST_CHALLENGE_COMPLETE
+    custom-sound: "announcer:ut.flag_captured"
+    volume: 1.0
+    pitch: 1.5
+    color: gold
