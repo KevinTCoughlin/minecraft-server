@@ -59,7 +59,7 @@ verify_sha256() {
 # Paper 26.3 builds 271 and 272 are denied. Build 271 (f03aa8b) changed
 # PlayerKickEvent leaveMessage null handling and regressed the default
 # disconnect leave message. Build 272 has the same regression. Build 273
-# (f9a9898) fixes it and is the pinned build. These ids are 26.3-only; the
+# (f9a9898) fixes it. The pinned build is 277. These ids are 26.3-only; the
 # same numbers on another Minecraft version are unrelated and are not skipped.
 DENIED_PAPER_26_3_BUILDS=(271 272)
 
@@ -268,7 +268,7 @@ if [[ -f ".paper-version" ]]; then
 fi
 
 # The version file can move ahead of a gitignored JAR (for example an old
-# 1.21.11 paper.jar left in place after .paper-version becomes 26.3-273).
+# 1.21.11 paper.jar left in place after .paper-version becomes 26.3-277).
 # Skip the download only when the bytes match the published checksum.
 if [[ "$CURRENT_BUILD" == "${MC_VERSION}-${LATEST_BUILD}" && -s "${SERVER_DIR}/${JAR_NAME}" ]] &&
    verify_sha256 "$DOWNLOAD_SHA256" "${SERVER_DIR}/${JAR_NAME}"; then

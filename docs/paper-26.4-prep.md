@@ -1,12 +1,12 @@
-# Paper 26.3 build 273, and preparing for 26.4
+# Paper 26.3 build 277, and preparing for 26.4
 
-This server runs **Paper 26.3 build 273** (published 2026-12-01T09:41:35Z, channel `STABLE`, SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`) on **Java 25**. The server jar is `paper-26.3-273.jar` at `https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar`. Build 273 is the newest stable 26.3 build on 2026-12-12. Its commit is `f9a9898` ("Fix default disconnect not showing leave message (#14530)"). It includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 270 (2026-11-29, the previous pin) fixed "parts of legacy ping event results being ignored (#14528)". Paper now publishes 26.4 builds, and every one of them is on channel `ALPHA`. This repository stays on 26.3 until the checklist in [Before switching to 26.4](#before-switching-to-264) is done.
+This server runs **Paper 26.3 build 277** (published 2026-12-12T21:58:22Z, channel `STABLE`, SHA-256 `7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425`) on **Java 25**. The server jar is `paper-26.3-277.jar` at `https://fill-data.papermc.io/v1/objects/7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425/paper-26.3-277.jar`. Build 277 is the newest stable 26.3 build on 2026-12-13. Its commit is `1f0289c` ("Make map update rates independent of the number of copies seen by a player (#14534)"). Builds 274 and 275 were not published. Build 276 (2026-12-12T19:14:56Z) calls `BlockFadeEvent` for dirt path fading (#14543) and stops reverted block changes from leaking item drops. It includes the three fixes below, which landed in builds 228, 229, and 233. Build 258 (2026-11-22) added PlayerAdvancementCriterionRevokeEvent and PlayerAdvancementRevokeEvent (#14445) and does not touch damage, potions, or respawn. Build 273 (2026-12-01, the previous pin) fixed "default disconnect not showing leave message (#14530)". Paper now publishes 26.4 builds, and every one of them is on channel `ALPHA`. This repository stays on 26.3 until the checklist in [Before switching to 26.4](#before-switching-to-264) is done.
 
-Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/273` on 2026-12-03. The downloaded jar matches the SHA-256 above.
+Checked against `https://fill.papermc.io/v3/projects/paper/versions/26.3/builds/277` on 2026-12-13. The downloaded jar matches the SHA-256 above.
 
 ## Paper 26.4 status (2026-12-12)
 
-Nothing in this repository defaults to 26.4. `server/.paper-version`, `docker/Dockerfile`, the Docker workflow, Compose, Gradle `paper-api`, and plugin.yml `api-version` are all on 26.3 build 273.
+Nothing in this repository defaults to 26.4. `server/.paper-version`, `docker/Dockerfile`, the Docker workflow, Compose, Gradle `paper-api`, and plugin.yml `api-version` are all on 26.3 build 277.
 
 - **Paper marks 26.4 ALPHA.** No 26.4 build is `STABLE`. The newest is build 64 (2026-12-11T19:01:43Z).
 - **The world upgrade is irreversible.** The first 26.4 boot upgrades every world and rewrites the configs (below). A 26.3 jar still opens the upgraded world and saves it, so going back means restoring a backup taken before that boot, not swapping the jar.
@@ -85,9 +85,9 @@ Do these in order. Until they are done, the pins stay on 26.3.
 
 ## Do not install 26.3 builds 271 or 272
 
-Build 271 (`f03aa8b`) changed `PlayerKickEvent` `leaveMessage` null handling. That regressed the default disconnect leave message. Build 272 has the same regression. Build 273 (`f9a9898`) fixes it, and that is the pinned build.
+Build 271 (`f03aa8b`) changed `PlayerKickEvent` `leaveMessage` null handling. That regressed the default disconnect leave message. Build 272 has the same regression. Build 273 (`f9a9898`) fixes it. The pinned build is 277, which includes that fix.
 
-`server/.paper-version`, Gradle `paper-api` `26.3.build.273-stable`, and `docker/Dockerfile` (`MC_VERSION` / `PAPER_BUILD`) are on 26.3 build 273. `scripts/update-paper.sh` still denies build ids 271 and 272 when it resolves Minecraft 26.3, so a request for the latest 26.3 stable build skips them. The deny list is 26.3-only: the same build numbers on another Minecraft version are unrelated.
+`server/.paper-version`, Gradle `paper-api` `26.3.build.277-stable`, and `docker/Dockerfile` (`MC_VERSION` / `PAPER_BUILD`) are on 26.3 build 277. `scripts/update-paper.sh` still denies build ids 271 and 272 when it resolves Minecraft 26.3, so a request for the latest 26.3 stable build skips them. The deny list is 26.3-only: the same build numbers on another Minecraft version are unrelated.
 
 ## Upstream changes
 
@@ -124,7 +124,7 @@ DeathBan Pro is named in `CLAUDE.md` and has no source here, so it was not audit
 
 ## Config migrated by booting 26.3.237
 
-The running pin is build 273. A first boot of build 237 rewrote three files in place. `_version` stayed 31. The values below are what that boot wrote; behavior that was already set is unchanged.
+The running pin is build 277. A first boot of build 237 rewrote three files in place. `_version` stayed 31. The values below are what that boot wrote; behavior that was already set is unchanged.
 
 - `server/config/paper-global.yml`: `commands.time-command-affects-all-worlds` moved to `time.affects-all-worlds` (still false). Dropped `logging.deobfuscate-stacktraces`, `misc.fix-far-end-terrain-generation`, `misc.send-full-pos-for-item-entities`, and `unsupported-settings.compression-format`. Added `misc.catchup-ticks`, `misc.max-tracking-combat-entries`, `unsupported-settings.oversized-item-component-sanitizer`, and `update-checker.enabled`.
 - `server/config/paper-world-defaults.yml`: new chunk-unload, tree-snow, and command-block time-format keys, plus `unsupported-settings.ticking`.
@@ -170,8 +170,8 @@ Packets after the acknowledgement use the new settings. The old immediate switch
 
 | Piece | In this repo | 26.3 target | 26.4 status (checked 2026-12-11) |
 | --- | --- | --- | --- |
-| Paper | Docker, `server/.paper-version`, Gradle `paper-api` `26.3.build.273-stable` | 26.3 build 273 | Not pinned. 26.4 builds exist, all on channel `ALPHA`; the newest on 2026-12-12 is build 64. CI boots build 62 with the first-party jars as a compatibility signal. |
-| First-party plugins | Bukkit/Paper API and LiteCommands 3.11.0 (commands only) | Compile against 26.3 build 273 | The jars built against 26.3 build 273 load and enable on 26.4 build 62. The source also compiles without warnings against `26.4.build.62-alpha` (`-PpaperApi`), and all plugin tests pass. No NMS (`net.minecraft`), ProtocolLib, PacketEvents, ViaVersion, or Netty pipeline code. |
+| Paper | Docker, `server/.paper-version`, Gradle `paper-api` `26.3.build.277-stable` | 26.3 build 277 | Not pinned. 26.4 builds exist, all on channel `ALPHA`; the newest on 2026-12-12 is build 64. CI boots build 62 with the first-party jars as a compatibility signal. |
+| First-party plugins | Bukkit/Paper API and LiteCommands 3.11.0 (commands only) | Compile against 26.3 build 277 | The jars built against 26.3 build 273 load and enable on 26.4 build 62. The source also compiles without warnings against `26.4.build.62-alpha` (`-PpaperApi`), and all plugin tests pass. No NMS (`net.minecraft`), ProtocolLib, PacketEvents, ViaVersion, or Netty pipeline code. |
 | Velocity | `server/config/paper-global.yml` has `proxies.velocity.enabled: false`. The Compose service is commented out. | Not deployed. Released line is **4.3.1** (2026-10-27), a packet-validation fix, not a protocol bump. | [Velocity#1913](https://github.com/PaperMC/Velocity/pull/1913), the 26.4 work, merged 2026-12-07. It is only in `4.3.2-SNAPSHOT`; the newest release is still 4.3.1, which does not speak `apply_options` / `options_applied`. Do not enable the proxy on a 26.4 server until a release has it. |
 | BungeeCord | `server/spigot.yml` `settings.bungeecord: false` | Not deployed | Same login change. No BungeeCord jar is pinned here. |
 | Geyser-Spigot | Not vendored (`server/plugins/` is empty in git). `CLAUDE.md` expects it. | **2.12.1 build 1280** (Geyser download API, 2026-10-31) for Java 26.3 | **No 26.4 build, and 2.12.2 build 1333 fails to enable on Paper 26.4 build 62** (`ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos`, seen in the mc-dad-server image boot test). Newest is 2.12.2 build 1333 (2026-12-10), still Java 26.3. Work is on the `feature/26.4` branch (last commit 2026-12-03) and a community PR, [Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982) (still open on 2026-12-12, and build 1333 is still the newest). Bedrock players cannot join a 26.4 server until a 26.4 build ships. |
@@ -194,12 +194,12 @@ The entrypoint watches `/data/logs/latest.log` for `Done (` (the same line Paper
 
 ## Manual checklist
 
-Live server only. Run against Paper 26.3 build 273 with the first-party jars, then again with Geyser 2.12.1-b1280, Floodgate 2.2.5-b141, WorldEdit 7.4.6, and Multiverse-Core 5.8.2 if those are deployed.
+Live server only. Run against Paper 26.3 build 277 with the first-party jars, then again with Geyser 2.12.1-b1280, Floodgate 2.2.5-b141, WorldEdit 7.4.6, and Multiverse-Core 5.8.2 if those are deployed.
 
-1. **Boot.** `./setup.sh` then `./scripts/start.sh` on Java 25. Log contains `Done` and `26.3-273`. No crash report. `Done` alone is not a pass: an older jar and a server still passing `-XX:+ZGenerational` both reach `Done`.
-   - **Stale jar.** Leave `.paper-version` at `26.3-273`, replace `paper.jar` with any other file, and run `./scripts/update-paper.sh`. It must refuse to stay on that file and re-download build 273 (the newest 26.3 stable build; 271 and 272 stay denied). A script that prints "Already at latest version" here is still broken.
+1. **Boot.** `./setup.sh` then `./scripts/start.sh` on Java 25. Log contains `Done` and `26.3-277`. No crash report. `Done` alone is not a pass: an older jar and a server still passing `-XX:+ZGenerational` both reach `Done`.
+   - **Stale jar.** Leave `.paper-version` at `26.3-277`, replace `paper.jar` with any other file, and run `./scripts/update-paper.sh`. It must refuse to stay on that file and re-download build 277 (the newest 26.3 stable build; 271 and 272 stay denied). A script that prints "Already at latest version" here is still broken.
    - **ZGC.** Stop the server, then `GC_TYPE=zgc ./scripts/start.sh`. The process command line includes `-XX:+UseZGC` and does not include `ZGenerational`. The log does not contain `Ignoring option ZGenerational`.
-   - **Docker.** `docker compose up` from `docker/` with `VERSION=26.3` and `PAPER_BUILD=273`, and the health check goes green.
+   - **Docker.** `docker compose up` from `docker/` with `VERSION=26.3` and `PAPER_BUILD=277`, and the health check goes green.
 2. **Direct fire, once.** Survival player, no resistance or fire protection, standing in fire until death. One death message. If a death-ban or parkour death counter is installed, it increments by one. An operator in creative, and a player with vanilla invulnerability, takes no damage.
 3. **Burn tick.** Light a player, then leave the fire block. Further damage is `FIRE_TICK` only. Still one death when health reaches zero.
 4. **Dragon breath.** Stand in dragon's breath. Confirm the server does not require a plugin to translate `DRAGON_BREATH`; no first-party plugin branches on that cause.
