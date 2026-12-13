@@ -1,0 +1,23 @@
+name: PaintballAnnouncer
+version: ${version}
+main: com.example.paintballannouncer.PaintballAnnouncerPlugin
+api-version: "${apiVersion}"
+description: Unreal Tournament, Quake, and Source announcer callouts for RPE Paintball.
+author: KevinTCoughlin
+website: https://github.com/KevinTCoughlin/minecraft-server
+# Soft, not hard: the server still boots when RPE Paintball is not installed.
+# This jar listens for ai.resourcepack.addons.paintball.api.event at runtime.
+softdepend: [RPEPaintball]
+
+commands:
+  pbannouncer:
+    description: Reload PaintballAnnouncer or preview a callout.
+    usage: /<command> reload | /<command> test <cue>
+    aliases: [pba]
+    permission: paintballannouncer.admin
+    permission-message: You don't have permission to use PaintballAnnouncer.
+
+permissions:
+  paintballannouncer.admin:
+    description: Reload PaintballAnnouncer and preview callouts
+    default: op

@@ -45,6 +45,11 @@ fart-plugin:
   - changed-files:
       - any-glob-to-any-file: ['plugins/fart-plugin/**']
 
+# Paintball Announcer Plugin
+paintball-announcer-plugin:
+  - changed-files:
+      - any-glob-to-any-file: ['plugins/paintball-announcer-plugin/**']
+
 # Scripts
 scripts:
   - changed-files:
