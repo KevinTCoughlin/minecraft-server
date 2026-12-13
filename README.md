@@ -108,7 +108,9 @@ minecraft-server/
 │   └── plugins/              # Compiled plugins
 ├── plugins/                   # Plugin source code
 │   ├── blackjack-plugin/     # Blackjack minigame (LiteCommands)
-│   └── example-plugin/       # Sample Kotlin plugin
+│   ├── example-plugin/       # Sample Kotlin plugin
+│   ├── fart-plugin/          # /fart sound effect
+│   └── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
 ├── ops/                       # Debian VPS host bootstrap, idle reboot, offsite backups
 ├── deploy/                    # Rootless Podman Quadlet, user timers, world swap
 ├── scripts/                   # Management scripts
@@ -243,6 +245,13 @@ A fun plugin that adds a `/fart` command:
 
 See [plugins/fart-plugin/README.md](plugins/fart-plugin/README.md) for details.
 
+#### PaintballAutoJoin
+On login, waits for Geyser and RP Engine, runs `/pb join <arena>` as the player, then `/pb start <arena>` when auto-start is on. `/pb leave` and `/mv tp` are not overridden. RPE Paintball and Multiverse-Core are soft dependencies.
+
+**Commands**: `/pbaj reload`
+
+See [plugins/paintball-autojoin-plugin/README.md](plugins/paintball-autojoin-plugin/README.md) for config and permissions.
+
 ### Building Plugins
 
 ```bash
@@ -263,6 +272,12 @@ See [plugins/fart-plugin/README.md](plugins/fart-plugin/README.md) for details.
 
 # Build and copy to server/plugins/
 ./gradlew :plugins:fart-plugin:deployToServer
+
+# Build the paintball auto-join plugin
+./gradlew :plugins:paintball-autojoin-plugin:build
+
+# Build and copy to server/plugins/
+./gradlew :plugins:paintball-autojoin-plugin:deployToServer
 ```
 
 ### Creating a New Plugin

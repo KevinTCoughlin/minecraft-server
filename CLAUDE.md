@@ -31,6 +31,7 @@ mc-server-manager stop     # stop server
 | Multiverse-Core | 5.5.2 | Multi-world management |
 | Blackjack | 1.0.0 | `/bj` minigame |
 | Fart | 1.0.0 | `/fart` sound effect |
+| PaintballAutoJoin | 1.0.0 | On login, `/pb join` the arena and `/pb start` |
 | DeathBan Pro | 1.0.0-beta | Death ban mechanic |
 
 ## Build System

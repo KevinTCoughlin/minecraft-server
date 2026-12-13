@@ -10,7 +10,7 @@
 # The plugins are built exactly as they ship, against the pinned 26.3 API.
 # tests/paper-plugin-boot.sh then downloads Paper 26.4 build 62 from Paper's
 # Fill API, checks its SHA-256, and boots it in a scratch directory with the
-# three jars. Run the same script locally; its header has the command.
+# first-party jars. Run the same script locally; its header has the command.
 name: Paper 26.4 Compatibility (alpha)
 
 on:
