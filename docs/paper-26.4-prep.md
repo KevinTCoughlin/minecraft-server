@@ -19,7 +19,7 @@ The jar's `version.json`: Minecraft 26.4, world version 5136, protocol 778, data
 
 ### The 26.4 compatibility check
 
-`.github/workflows/paper-compat.yml` ("Paper 26.4 Compatibility (alpha)") runs when a pull request or a push to `main` touches the plugins, the Gradle build, or `server/.paper-version`. It builds the three plugins as they ship, against the 26.3 API. It boots Paper 26.4 build 62 with those jars in a scratch directory and requires all three to enable, `Done`, and a clean `stop`. Then it compiles and tests the plugins against the 26.4 API.
+`.github/workflows/paper-compat.yml` ("Paper 26.4 Compatibility (alpha)") runs when a pull request or a push to `main` touches the plugins, the Gradle build, or `server/.paper-version`. It builds the first-party plugins as they ship, against the 26.3 API. It boots Paper 26.4 build 62 with those jars in a scratch directory and requires each of them to enable, `Done`, and a clean `stop`. Then it compiles and tests the plugins against the 26.4 API.
 
 It is a signal for an alpha line. It is not a required check, and the release and image workflows do not depend on it. A red run means a plugin change would not load on 26.4. That has to be fixed before the switch, not before the next 26.3 release.
 
@@ -109,7 +109,7 @@ Commit `f728a12` ("Fix respawn radius only covering part of the square", #14390)
 
 ## First-party plugins
 
-`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full.
+`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn.
 
 | Concern | Result |
 | --- | --- |
@@ -194,7 +194,7 @@ The entrypoint watches `/data/logs/latest.log` for `Done (` (the same line Paper
 
 ## Manual checklist
 
-Live server only. Run against Paper 26.3 build 273 with the three first-party jars, then again with Geyser 2.12.1-b1280, Floodgate 2.2.5-b141, WorldEdit 7.4.6, and Multiverse-Core 5.8.2 if those are deployed.
+Live server only. Run against Paper 26.3 build 273 with the first-party jars, then again with Geyser 2.12.1-b1280, Floodgate 2.2.5-b141, WorldEdit 7.4.6, and Multiverse-Core 5.8.2 if those are deployed.
 
 1. **Boot.** `./setup.sh` then `./scripts/start.sh` on Java 25. Log contains `Done` and `26.3-273`. No crash report. `Done` alone is not a pass: an older jar and a server still passing `-XX:+ZGenerational` both reach `Done`.
    - **Stale jar.** Leave `.paper-version` at `26.3-273`, replace `paper.jar` with any other file, and run `./scripts/update-paper.sh`. It must refuse to stay on that file and re-download build 273 (the newest 26.3 stable build; 271 and 272 stay denied). A script that prints "Already at latest version" here is still broken.

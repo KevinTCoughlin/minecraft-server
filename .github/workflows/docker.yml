@@ -89,7 +89,7 @@ jobs:
           mkdir -p server/plugins
           find plugins -path '*/build/libs/*.jar' ! -name '*-slim.jar' -exec cp -f {} server/plugins/ \;
           count="$(find server/plugins -name '*.jar' | wc -l | tr -d ' ')"
-          test "$count" -eq 3
+          test "$count" -eq 4
           find server/plugins -name '*.jar' -exec ls -lh {} \;
 
       - name: Set up Docker Buildx

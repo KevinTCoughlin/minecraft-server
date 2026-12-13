@@ -1,0 +1,24 @@
+name: PaintballAutoJoin
+version: ${version}
+main: com.example.paintballautojoin.PaintballAutoJoinPlugin
+api-version: "${apiVersion}"
+description: On login, join the lasertag paintball arena and start a match.
+author: KevinTCoughlin
+website: https://github.com/KevinTCoughlin/minecraft-server
+softdepend: [RPEPaintball, Multiverse-Core]
+
+commands:
+  paintballautojoin:
+    description: Reload PaintballAutoJoin config.
+    usage: /<command> reload
+    aliases: [pbaj]
+    permission: paintballautojoin.admin
+    permission-message: You don't have permission to reload PaintballAutoJoin.
+
+permissions:
+  paintballautojoin.admin:
+    description: Allows reloading PaintballAutoJoin config
+    default: op
+  paintballautojoin.skip:
+    description: Players with this are not auto-joined.
+    default: false

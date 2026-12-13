@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot the Paper image and require a clean "Done", the three plugins, and a
+# Boot the Paper image and require a clean "Done", the first-party plugins, and a
 # graceful stop that saves the world. The container is started with the same
 # runtime constraints as docker-compose: read-only root, no capabilities,
 # no-new-privileges, a memory limit, and a tmpfs on /tmp.
@@ -94,6 +94,7 @@ require_log() {
 require_log "BlackjackPlugin v1.0.0 has been enabled!"
 require_log "FartPlugin v1.0.0 has been enabled!"
 require_log "ExamplePlugin v1.0.0 has been enabled!"
+require_log "PaintballAutoJoin v1.0.0 has been enabled!"
 require_log "-XX:MaxRAMPercentage=50"
 require_log "-XX:+ExitOnOutOfMemoryError"
 require_log "-XX:+HeapDumpOnOutOfMemoryError"
@@ -108,7 +109,7 @@ if grep -F -q 'ZGenerational' "$LOG_FILE"; then
     echo "Removed -XX:+ZGenerational is present" >&2
     exit 1
 fi
-if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin)' "$LOG_FILE"; then
+if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin|PaintballAutoJoin)' "$LOG_FILE"; then
     echo "A plugin failed to enable" >&2
     exit 1
 fi

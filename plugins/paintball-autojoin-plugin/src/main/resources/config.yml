@@ -1,0 +1,10 @@
+# PaintballAutoJoin: set enabled: false (then restart or /pbaj reload) to turn it off.
+enabled: true
+arena: lasertag
+world: lasertag-test
+# Wait this long after login so Geyser has spawned Bedrock players and RP Engine has pushed the pack (20 ticks = 1 second).
+join-delay-ticks: 70
+# Wait this long after /pb join before /pb start.
+start-delay-ticks: 20
+# false = only join the lobby, someone types /pb start.
+auto-start: true
