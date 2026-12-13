@@ -1,0 +1,35 @@
+name: ArenaAnnouncer
+version: ${version}
+main: com.example.arenaannouncer.ArenaAnnouncerPlugin
+api-version: "${apiVersion}"
+description: Engine-agnostic arena announcer for Java and Bedrock.
+author: KevinTCoughlin
+website: https://github.com/KevinTCoughlin/minecraft-server
+# Soft, not hard. The server still boots when these plugins are absent.
+# Geyser's pack event is fired after every plugin has enabled, so softdepend
+# is early enough to subscribe and late enough for the Geyser API to exist.
+softdepend: [RPEPaintball, Geyser-Spigot, Garrote]
+
+commands:
+  announcer:
+    description: Mute cues, choose a sound pack, preview a cue, or reload.
+    usage: /<command> mute | pack <name> | test <cue> | reload
+    aliases: [aa]
+    permission: arenaannouncer.use
+    permission-message: You don't have permission to use ArenaAnnouncer.
+  announce:
+    description: Play an announcer cue for command blocks, datapacks, and other plugins.
+    usage: /<command> <cue> [player|@a|@s|world:<world>] [key=value...]
+    permission: arenaannouncer.trigger
+    permission-message: You don't have permission to announce a cue.
+
+permissions:
+  arenaannouncer.use:
+    description: Mute the announcer and choose a sound pack
+    default: true
+  arenaannouncer.admin:
+    description: Preview cues and reload ArenaAnnouncer
+    default: op
+  arenaannouncer.trigger:
+    description: Play a cue with /announce
+    default: op

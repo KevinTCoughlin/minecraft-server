@@ -45,6 +45,11 @@ fart-plugin:
   - changed-files:
       - any-glob-to-any-file: ['plugins/fart-plugin/**']
 
+# Arena Announcer Plugin
+arena-announcer-plugin:
+  - changed-files:
+      - any-glob-to-any-file: ['plugins/arena-announcer-plugin/**']
+
 # Scripts
 scripts:
   - changed-files:

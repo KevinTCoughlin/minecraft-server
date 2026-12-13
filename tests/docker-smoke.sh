@@ -95,6 +95,7 @@ require_log "BlackjackPlugin v1.0.0 has been enabled!"
 require_log "FartPlugin v1.0.0 has been enabled!"
 require_log "ExamplePlugin v1.0.0 has been enabled!"
 require_log "PaintballAutoJoin v1.0.0 has been enabled!"
+require_log "ArenaAnnouncer v1.0.0 has been enabled!"
 require_log "-XX:MaxRAMPercentage=50"
 require_log "-XX:+ExitOnOutOfMemoryError"
 require_log "-XX:+HeapDumpOnOutOfMemoryError"
@@ -109,7 +110,7 @@ if grep -F -q 'ZGenerational' "$LOG_FILE"; then
     echo "Removed -XX:+ZGenerational is present" >&2
     exit 1
 fi
-if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin|PaintballAutoJoin)' "$LOG_FILE"; then
+if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin|PaintballAutoJoin|ArenaAnnouncer)' "$LOG_FILE"; then
     echo "A plugin failed to enable" >&2
     exit 1
 fi

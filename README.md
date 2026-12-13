@@ -110,7 +110,8 @@ minecraft-server/
 │   ├── blackjack-plugin/     # Blackjack minigame (LiteCommands)
 │   ├── example-plugin/       # Sample Kotlin plugin
 │   ├── fart-plugin/          # /fart sound effect
-│   └── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
+│   ├── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
+│   └── arena-announcer-plugin/   # Arena callouts for Java and Bedrock, no RPEngine
 ├── ops/                       # Debian VPS host bootstrap, idle reboot, offsite backups
 ├── deploy/                    # Rootless Podman Quadlet, user timers, world swap
 ├── scripts/                   # Management scripts
@@ -252,6 +253,13 @@ On login, waits for Geyser and RP Engine, runs `/pb join <arena>` as the player,
 
 See [plugins/paintball-autojoin-plugin/README.md](plugins/paintball-autojoin-plugin/README.md) for config and permissions.
 
+#### ArenaAnnouncer
+Plays arena callouts for paintball, an allowlisted PvP world, Garrote, or any plugin that calls `AnnouncerAPI.trigger`. Vanilla sounds work with no resource pack. Source, UT, Quake, and other named packs share one Java zip and one Bedrock mcpack, so `/announcer pack` switches clips without a reconnect. RPE Paintball and Geyser are soft dependencies. The plugin does not use RPEngine.
+
+**Commands**: `/announcer mute`, `/announcer pack <name>`, `/announcer test <cue>`, `/announcer reload`, `/announce <cue>`
+
+See [plugins/arena-announcer-plugin/README.md](plugins/arena-announcer-plugin/README.md) for cues, packs, and permissions.
+
 ### Building Plugins
 
 ```bash
@@ -278,6 +286,15 @@ See [plugins/paintball-autojoin-plugin/README.md](plugins/paintball-autojoin-plu
 
 # Build and copy to server/plugins/
 ./gradlew :plugins:paintball-autojoin-plugin:deployToServer
+
+# Build the arena announcer
+./gradlew :plugins:arena-announcer-plugin:build
+
+# Build and copy to server/plugins/
+./gradlew :plugins:arena-announcer-plugin:deployToServer
+
+# Build Java and Bedrock sound packs from packs/<name>/*.ogg
+./gradlew :plugins:arena-announcer-plugin:buildSoundPacks
 ```
 
 ### Creating a New Plugin

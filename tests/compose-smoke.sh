@@ -45,6 +45,7 @@ require_jar 'blackjack-plugin-*.jar'
 require_jar 'fart-plugin-*.jar'
 require_jar 'example-plugin-*.jar'
 require_jar 'paintball-autojoin-plugin-*.jar'
+require_jar 'ArenaAnnouncer-*.jar'
 
 save_logs() {
     "${COMPOSE[@]}" logs > "$LOG_FILE" 2>&1 || true
@@ -101,8 +102,9 @@ require_log "BlackjackPlugin v1.0.0 has been enabled!"
 require_log "FartPlugin v1.0.0 has been enabled!"
 require_log "ExamplePlugin v1.0.0 has been enabled!"
 require_log "PaintballAutoJoin v1.0.0 has been enabled!"
+require_log "ArenaAnnouncer v1.0.0 has been enabled!"
 
-if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin|PaintballAutoJoin)' "$LOG_FILE"; then
+if grep -E -q 'Error occurred while enabling (BlackjackPlugin|FartPlugin|ExamplePlugin|PaintballAutoJoin|ArenaAnnouncer)' "$LOG_FILE"; then
     echo "A plugin failed to enable" >&2
     exit 1
 fi

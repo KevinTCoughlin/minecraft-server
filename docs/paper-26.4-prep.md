@@ -109,13 +109,13 @@ Commit `f728a12` ("Fix respawn radius only covering part of the square", #14390)
 
 ## First-party plugins
 
-`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn.
+`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `arena-announcer-plugin` replaced `paintball-announcer-plugin`. It registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present. Vanilla PvP damage and death listeners are registered only when `adapters.vanilla-pvp.mode` is `allowlist` and `worlds` is non-empty. The shipped config leaves that off, so a boot does not register them. The boot check includes ArenaAnnouncer. RPE Paintball is not in the boot directory, so the paintball adapter enables and stays dormant.
 
 | Concern | Result |
 | --- | --- |
-| `EntityDamageEvent` / `EntityDamageByBlockEvent` listeners | None. Fire contact cannot be handled twice. |
+| `EntityDamageEvent` / `EntityDamageByBlockEvent` listeners | None in the shipped config. ArenaAnnouncer registers `EntityDamageByEntityEvent` only after an operator allowlists Vanilla PvP worlds, and only for a player attacker. It does not listen for `EntityDamageByBlockEvent`, so fire contact cannot be handled twice. |
 | Admin or permission immunity | None. Creative, spectator, and invulnerability stay vanilla. |
-| Life or death counters | None. Nothing can increment twice on one fatal fire hit. |
+| Life or death counters | None on the boot path. Vanilla PvP keeps an in-memory streak only in allowlisted worlds, which the shipped config does not enable. A fatal fire hit is not a player-versus-player event, so it cannot increment that streak. |
 | `DamageCause.DRAGON_BREATH` | No references. |
 | `PotionSplashEvent` | No listeners, so nothing cancels a splash. No region or arena plugin is in this repo. Parkour course invincibility is the Parkour plugin and the `fire_damage` gamerule, not a splash-cancel. |
 | Respawn | No `PlayerRespawnEvent` listener and no plugin-chosen spawn. Bed and respawn-anchor handling stay vanilla. The build 233 fix applies to the world-spawn square. |
