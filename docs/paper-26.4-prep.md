@@ -109,7 +109,7 @@ Commit `f728a12` ("Fix respawn radius only covering part of the square", #14390)
 
 ## First-party plugins
 
-`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `arena-announcer-plugin` replaced `paintball-announcer-plugin`. It registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present. Vanilla PvP damage and death listeners are registered only when `adapters.vanilla-pvp.mode` is `allowlist` and `worlds` is non-empty. The shipped config leaves that off, so a boot does not register them. The boot check includes ArenaAnnouncer. RPE Paintball is not in the boot directory, so the paintball adapter enables and stays dormant.
+`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `arena-announcer-plugin` registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present. Vanilla PvP damage and death listeners are registered only when `adapters.vanilla-pvp.mode` is `allowlist` and `worlds` is non-empty. The shipped config leaves that off, so a boot does not register them. The boot check includes ArenaAnnouncer. RPE Paintball is not in the boot directory, so the paintball adapter enables and stays dormant.
 
 | Concern | Result |
 | --- | --- |
