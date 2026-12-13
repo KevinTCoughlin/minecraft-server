@@ -70,6 +70,11 @@ backups/
 # WorldEdit runtime
 server/wepif.yml
 
+# Announcer voice clips. packs/README.md stays tracked.
+plugins/arena-announcer-plugin/packs/**/*.ogg
+plugins/arena-announcer-plugin/packs/**/*.wav
+plugins/arena-announcer-plugin/packs/**/*.mp3
+
 # Misc
 *.log
 *.tmp

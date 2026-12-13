@@ -85,7 +85,7 @@ jobs:
           - **Example Plugin** - Sample plugin for development reference
           - **Fart Plugin** - Fun sound effect plugin
           - **PaintballAutoJoin** - On login, join a paintball arena and start a match
-          - **PaintballAnnouncer** - UT, Quake, and Source callouts for RPE Paintball events
+          - **ArenaAnnouncer** - Arena callouts with vanilla, Source, UT, and Quake sound packs
 
           ### Installation
           1. Download the desired plugin JAR(s) below

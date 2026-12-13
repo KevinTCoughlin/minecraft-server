@@ -32,7 +32,7 @@ mc-server-manager stop     # stop server
 | Blackjack | 1.0.0 | `/bj` minigame |
 | Fart | 1.0.0 | `/fart` sound effect |
 | PaintballAutoJoin | 1.0.0 | On login, `/pb join` the arena and `/pb start` |
-| PaintballAnnouncer | 1.0.0 | UT, Quake, and Source callouts for RPE Paintball events |
+| ArenaAnnouncer | 1.0.0 | Arena callouts with vanilla, Source, UT, and Quake sound packs |
 | DeathBan Pro | 1.0.0-beta | Death ban mechanic |
 
 ## Build System
