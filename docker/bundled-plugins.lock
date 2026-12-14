@@ -7,10 +7,11 @@
 #
 # KevinTCoughlin/rpe-paintball has no GitHub release. The jar is built from
 # the pinned commit, which is main at the time of this pin: the Paper 26.3
-# marker-firing fix and the game event API ArenaAnnouncer hooks. The version
-# string in that commit is still 0.5.2. A stock 0.5.2 jar does not have those
-# commits. Gradle's shadow jar is not bit-reproducible, so the pin is the
-# commit SHA, not a hash of the built jar.
+# marker-firing fix, the game event API ArenaAnnouncer hooks, and the
+# Gradle 9.9.4 wrapper. That wrapper runs on this repo's JDK 25. The version
+# string in that commit is still 0.5.2, and the jar bytecode stays Java 21.
+# A stock 0.5.2 jar does not have those commits. Gradle's shadow jar is not
+# bit-reproducible, so the pin is the commit SHA, not a hash of the built jar.
 
 RPENGINE_VERSION=0.3.6
 RPENGINE_JAR=RPEngine-0.3.6.jar
@@ -19,13 +20,7 @@ RPENGINE_SHA256=ce249e0bf569dee7a6003598592e396dbb63df3241b360444fc657d930b4aa7c
 
 RPE_PAINTBALL_VERSION=0.5.2
 RPE_PAINTBALL_REPO=https://github.com/KevinTCoughlin/rpe-paintball.git
-RPE_PAINTBALL_COMMIT=a7a4422bd0d565ab3438d372aa4430f45f6c3224
-
-# rpe-paintball's Gradle 8.10.2 cannot run on Java 25 (class file major
-# version 69). The image stage already has a JDK 21. A host whose java is
-# not 21, including CI, downloads this Temurin 21 JDK and checks the sha256.
-TEMURIN_21_URL=https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
-TEMURIN_21_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+RPE_PAINTBALL_COMMIT=8bc1f9aab126f26f9d44cda00e2d35288e090df9
 
 # Jar globs removed from the data volume's plugins directory before the baked
 # jar is copied, so a hand-placed older copy is not loaded beside it. These

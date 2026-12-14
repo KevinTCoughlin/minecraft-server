@@ -82,103 +82,6 @@ yml_field() {
     printf '%s\n' "$line" | sed "s/[[:space:]'\"]//g"
 }
 
-# Major version from `java -version` (21 from "21.0.13", 25 from "25.0.5").
-java_major() {
-    local bin="$1"
-    "$bin" -version 2>&1 | head -n 1 | cut -d'"' -f2 | cut -d'.' -f1
-}
-
-# Paintball's Gradle 8.10.2 cannot run on Java 25. Only a JDK 21 is accepted.
-# Prints the JDK home, or nothing when none is installed.
-pick_build_java() {
-    local candidate major
-    if [[ -n "${BUNDLED_JAVA_HOME:-}" ]]; then
-        if [[ ! -x "${BUNDLED_JAVA_HOME}/bin/java" ]]; then
-            echo "BUNDLED_JAVA_HOME has no bin/java: ${BUNDLED_JAVA_HOME}" >&2
-            exit 1
-        fi
-        major=$(java_major "${BUNDLED_JAVA_HOME}/bin/java")
-        if [[ "$major" != "21" ]]; then
-            echo "BUNDLED_JAVA_HOME is Java ${major}. RPE Paintball's Gradle 8.10.2 needs Java 21." >&2
-            exit 1
-        fi
-        printf '%s\n' "$BUNDLED_JAVA_HOME"
-        return 0
-    fi
-    for candidate in \
-        "${JAVA_HOME:-}" \
-        /usr/lib/jvm/java-21-openjdk-amd64 \
-        /usr/lib/jvm/java-21-openjdk-arm64 \
-        /opt/java/openjdk
-    do
-        [[ -n "$candidate" && -x "${candidate}/bin/java" ]] || continue
-        major=$(java_major "${candidate}/bin/java")
-        if [[ "$major" == "21" ]]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-}
-
-# Linux x64 host with no JDK 21. The tarball pin is in the lock file.
-install_temurin_21() {
-    local url sha dest stamp archive java_bin major
-    url=$(lock_get "$LOCK_FILE" TEMURIN_21_URL)
-    sha=$(lock_get "$LOCK_FILE" TEMURIN_21_SHA256)
-    [[ "$url" == https://* ]] || { echo "TEMURIN_21_URL must be https" >&2; exit 1; }
-    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "TEMURIN_21_SHA256 is not 64 hex characters" >&2; exit 1; }
-    if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" ]]; then
-        echo "RPE Paintball needs JDK 21. Set BUNDLED_JAVA_HOME to one. The pinned Temurin JDK is Linux x86_64." >&2
-        exit 1
-    fi
-    dest="${ROOT_DIR}/build/bundled-jdk-21"
-    stamp="${dest}/.sha256"
-    java_bin=""
-    if [[ -d "$dest" ]]; then
-        while IFS= read -r candidate; do
-            java_bin=$candidate
-            break
-        done < <(find "$dest" -type f -path '*/bin/java' 2>/dev/null || true)
-    fi
-    if [[ -n "$java_bin" && -x "$java_bin" && -f "$stamp" && "$(cat "$stamp")" == "$sha" ]]; then
-        dirname "$(dirname "$java_bin")"
-        return 0
-    fi
-    rm -rf "$dest"
-    mkdir -p "$dest"
-    archive="${dest}/jdk.tar.gz.part"
-    echo "Downloading Temurin 21 (${url})" >&2
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-        -A "$USER_AGENT" \
-        -o "$archive" \
-        "$url"
-    if [[ "$(sha256_of "$archive")" != "$sha" ]]; then
-        rm -rf "$dest"
-        echo "Temurin 21 archive has the wrong SHA-256" >&2
-        exit 1
-    fi
-    tar -xzf "$archive" -C "$dest"
-    rm -f "$archive"
-    java_bin=""
-    while IFS= read -r candidate; do
-        java_bin=$candidate
-        break
-    done < <(find "$dest" -type f -path '*/bin/java' 2>/dev/null || true)
-    if [[ -z "$java_bin" || ! -x "$java_bin" ]]; then
-        rm -rf "$dest"
-        echo "Temurin 21 archive has no bin/java" >&2
-        exit 1
-    fi
-    major=$(java_major "$java_bin")
-    if [[ "$major" != "21" ]]; then
-        rm -rf "$dest"
-        echo "Temurin archive runs as Java ${major}, expected 21" >&2
-        exit 1
-    fi
-    printf '%s\n' "$sha" > "$stamp"
-    dirname "$(dirname "$java_bin")"
-}
-
 RPENGINE_VERSION=$(lock_get "$LOCK_FILE" RPENGINE_VERSION)
 RPENGINE_JAR=$(lock_get "$LOCK_FILE" RPENGINE_JAR)
 RPENGINE_URL=$(lock_get "$LOCK_FILE" RPENGINE_URL)
@@ -265,25 +168,46 @@ if [[ "$head_sha" != "$RPE_PAINTBALL_COMMIT" ]]; then
 fi
 chmod +x "${work}/gradlew"
 
-build_java=$(pick_build_java)
-if [[ -z "$build_java" ]]; then
-    build_java=$(install_temurin_21)
-fi
-if [[ -z "$build_java" || ! -x "${build_java}/bin/java" ]]; then
-    echo "No JDK 21 for the RPE Paintball build" >&2
+# The fork's Gradle 9.9.4 runs on the JDK already installed. CI and the image
+# stage both provide this repo's JDK 25. The script does not download a JDK.
+# The paintball compile toolchain stays Java 21; Foojay provisions that.
+if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+    java_bin="${JAVA_HOME}/bin/java"
+elif command -v java >/dev/null 2>&1; then
+    java_bin=$(command -v java)
+else
+    echo "java is required to build RPE Paintball" >&2
     exit 1
 fi
-export JAVA_HOME="$build_java"
-export PATH="${JAVA_HOME}/bin:${PATH}"
-echo "Building RPE Paintball with Java $("${JAVA_HOME}/bin/java" -version 2>&1 | head -n 1)"
+echo "Building RPE Paintball with Java $("$java_bin" -version 2>&1 | head -n 1)"
 if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
     GRADLE_USER_HOME="${ROOT_DIR}/build/bundled-gradle"
     export GRADLE_USER_HOME
 fi
 mkdir -p "$GRADLE_USER_HOME"
+# Maven Central answers 429 when several jobs resolve the same artifacts.
+# The wait grows by a minute. A compile error still fails immediately.
 (
     cd "$work"
-    ./gradlew --no-daemon shadowJar
+    log=$(mktemp)
+    status=0
+    for attempt in 1 2 3 4 5; do
+        status=0
+        ./gradlew --no-daemon shadowJar >"$log" 2>&1 || status=$?
+        cat "$log"
+        if [[ "$status" -eq 0 ]]; then
+            rm -f "$log"
+            exit 0
+        fi
+        if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+            rm -f "$log"
+            exit "$status"
+        fi
+        echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry." >&2
+        sleep $((attempt * 60))
+    done
+    rm -f "$log"
+    exit "$status"
 )
 
 built=()

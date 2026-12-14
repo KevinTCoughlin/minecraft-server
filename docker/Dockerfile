@@ -1,6 +1,9 @@
 # Multi-stage PaperMC image. The base is pinned by digest so a moved tag
-# cannot change what CI and production build. Both stages use the same image.
-# eclipse-temurin:25-jre-alpine
+# cannot change what CI and production build. The downloader and the runtime
+# use eclipse-temurin:25-jre-alpine. The bundled-plugin stage uses
+# eclipse-temurin:25-jdk (Ubuntu), the same JDK 25 CI uses. Foojay provisions
+# the Java 21 compile toolchain from a glibc JDK, which the Alpine image
+# cannot run.
 
 # Stage 1: Download and prepare Paper
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS downloader
@@ -56,16 +59,19 @@ RUN set -e && \
 
 # Stage 2: RPEngine release jar and RPE Paintball built from the pinned fork
 # commit. Pins live in docker/bundled-plugins.lock (URL + sha256, and the git
-# SHA). This stage does not copy plugin data directories.
-FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS bundled-plugins
+# SHA). Gradle runs on this stage's JDK 25. This stage does not copy plugin
+# data directories.
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS bundled-plugins
 
-RUN apk add --no-cache \
-    bash \
-    ca-certificates \
-    curl \
-    findutils \
-    git \
-    unzip
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        bash \
+        ca-certificates \
+        curl \
+        findutils \
+        git \
+        unzip \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
 COPY docker/bundled-plugins.lock /src/docker/bundled-plugins.lock
