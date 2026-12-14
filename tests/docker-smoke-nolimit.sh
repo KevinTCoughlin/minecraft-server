@@ -95,6 +95,8 @@ require_log "Chosen heap:"
 require_log "docker run -m 4g …"
 require_log "deploy.resources.limits.memory"
 require_log "BlackjackPlugin v1.0.0 has been enabled!"
+require_log "Enabling RPEngine v0.3.6"
+require_log "Enabling RPEPaintball v0.5.2"
 
 if ! grep -E -q '(^|[[:space:]])-Xmx' "$LOG_FILE"; then
     cat "$LOG_FILE" >&2 || true

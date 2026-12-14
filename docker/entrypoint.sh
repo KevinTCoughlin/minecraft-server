@@ -11,6 +11,10 @@
 
 set -euo pipefail
 
+# A closed console FIFO returns EPIPE. Ignore the signal so a late "stop"
+# write cannot abort this script before Java has been reaped.
+trap '' PIPE
+
 if [[ $# -gt 0 ]]; then
     echo "This image starts Paper from its entrypoint. Pass settings with environment variables, not command arguments." >&2
     exit 1
@@ -56,6 +60,53 @@ copy_if_missing() {
     fi
 }
 
+# Copy baked jars into the data volume's plugins directory.
+# .bundled-replace lists jar globs (one per line). Other files that match a
+# glob are removed so a hand-placed older jar is not loaded beside the baked
+# one. Only files directly in plugins/ are removed or copied. Config and arena
+# directories under plugins/ are left as they are.
+sync_plugin_jars() {
+    local plugins_dir="$1"
+    local data_plugins="$2"
+    [[ -d "$plugins_dir" ]] || return 0
+    mkdir -p "$data_plugins"
+
+    local nullglob_was=0
+    if shopt -q nullglob; then
+        nullglob_was=1
+    fi
+    shopt -s nullglob
+
+    local manifest="${plugins_dir}/.bundled-replace"
+    if [[ -f "$manifest" ]]; then
+        local glob old base
+        while IFS= read -r glob || [[ -n "$glob" ]]; do
+            [[ -z "$glob" || "$glob" == \#* ]] && continue
+            if [[ ! "$glob" =~ ^[A-Za-z0-9._*-]+\.jar$ ]]; then
+                echo "Refusing plugin replace pattern: ${glob}" >&2
+                exit 1
+            fi
+            for old in "$data_plugins"/$glob; do
+                [[ -f "$old" ]] || continue
+                base=${old##*/}
+                if [[ -f "${plugins_dir}/${base}" ]]; then
+                    continue
+                fi
+                rm -f -- "$old"
+            done
+        done < "$manifest"
+    fi
+
+    local jar
+    for jar in "$plugins_dir"/*.jar; do
+        cp -f -- "$jar" "$data_plugins/"
+    done
+
+    if [[ "$nullglob_was" -eq 0 ]]; then
+        shopt -u nullglob
+    fi
+}
+
 if [[ -d "$DEFAULTS_DIR" ]]; then
     copy_if_missing "$DEFAULTS_DIR/server.properties" "$DATA_DIR/server.properties"
     copy_if_missing "$DEFAULTS_DIR/bukkit.yml" "$DATA_DIR/bukkit.yml"
@@ -71,13 +122,7 @@ if [[ ! -f "$DATA_DIR/eula.txt" ]] || ! grep -q 'eula=true' "$DATA_DIR/eula.txt"
     printf 'eula=true\n' > "$DATA_DIR/eula.txt"
 fi
 
-if [[ -d "$PLUGINS_DIR" ]]; then
-    shopt -s nullglob
-    for jar in "$PLUGINS_DIR"/*.jar; do
-        cp -f "$jar" "$DATA_DIR/plugins/"
-    done
-    shopt -u nullglob
-fi
+sync_plugin_jars "$PLUGINS_DIR" "$DATA_DIR/plugins"
 
 if [[ -n "${RCON_PASSWORD:-}" ]]; then
     if [[ ! "$RCON_PASSWORD" =~ ^[A-Za-z0-9_-]+$ ]]; then
@@ -167,11 +212,13 @@ server_is_ready() {
 now_ms() {
     local ms
     ms=$(date +%s%3N 2>/dev/null || true)
-    if [[ "$ms" =~ ^[0-9]+$ ]]; then
-        printf '%s\n' "$ms"
-    else
-        printf '%s000\n' "$(date +%s)"
+    # 13 digits is seconds plus milliseconds. Anything else is a fallback so a
+    # short or failed read cannot look like a huge jump.
+    if [[ ! "$ms" =~ ^[0-9]{13}$ ]]; then
+        ms=$(date +%s 2>/dev/null || printf '0')
+        ms="${ms}000"
     fi
+    printf '%s\n' "$ms" || true
 }
 
 # True once the server has logged that it is shutting down. A second "stop"
@@ -217,11 +264,21 @@ maybe_retry_stop() {
     [[ -f "$STOP_LOCK/at" ]] || return 0
     local sent_at now
     sent_at=$(<"$STOP_LOCK/at")
-    now=$(now_ms)
+    now=$(now_ms || true)
     if [[ ! "$sent_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]]; then
         return 0
     fi
+    # A reading that is not 13 digits, or a jump of more than a minute, is a
+    # bad clock sample. Refresh it instead of sending a second "stop".
+    if [[ ! "$sent_at" =~ ^[0-9]{13}$ || ! "$now" =~ ^[0-9]{13}$ ]]; then
+        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
+        return 0
+    fi
     if [[ $((now - sent_at)) -lt $((STOP_RETRY_SECONDS * 1000)) ]]; then
+        return 0
+    fi
+    if [[ $((now - sent_at)) -gt 60000 ]]; then
+        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
         return 0
     fi
     if [[ -z "$JAVA_PID" ]] || ! kill -0 "$JAVA_PID" 2>/dev/null; then

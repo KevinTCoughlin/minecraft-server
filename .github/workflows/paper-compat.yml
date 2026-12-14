@@ -10,7 +10,11 @@
 # The plugins are built exactly as they ship, against the pinned 26.3 API.
 # tests/paper-plugin-boot.sh then downloads Paper 26.4 build 62 from Paper's
 # Fill API, checks its SHA-256, and boots it in a scratch directory with the
-# first-party jars. Run the same script locally; its header has the command.
+# first-party jars. BUNDLED_PLUGINS=0: RPEngine 0.3.6 does not enable on this
+# build (NoSuchMethodError: Server.Spigot.getConfig()), and that failure
+# takes RPE Paintball and ArenaAnnouncer down with it. The 26.3 boot in CI
+# is the one that requires the bundled jars. Run the same script locally;
+# its header has the command.
 name: Paper 26.4 Compatibility (alpha)
 
 on:
@@ -25,6 +29,9 @@ on:
       - 'gradle.properties'
       - 'server/.paper-version'
       - 'tests/paper-plugin-boot.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
+      - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   pull_request:
     branches: [master, main]
@@ -37,6 +44,9 @@ on:
       - 'gradle.properties'
       - 'server/.paper-version'
       - 'tests/paper-plugin-boot.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
+      - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   workflow_dispatch:
 
@@ -92,6 +102,9 @@ jobs:
       - name: Boot Paper ${{ env.MC_VERSION }} build ${{ env.PAPER_BUILD }} with the plugin jars
         env:
           BOOT_DIR: ${{ runner.temp }}/paper-plugin-boot
+          # RPEngine 0.3.6 fails to enable on 26.4 build 62. Leave it out of
+          # this alpha signal. CI's 26.3 boot is what checks the bundled jars.
+          BUNDLED_PLUGINS: "0"
         run: tests/paper-plugin-boot.sh
 
       # Source compatibility. check compiles and runs the tests without

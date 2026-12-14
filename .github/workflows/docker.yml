@@ -14,6 +14,8 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'scripts/jvm-opts.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
       - 'tests/docker-stop-early.sh'
@@ -31,6 +33,8 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'scripts/jvm-opts.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
       - 'tests/docker-stop-early.sh'
@@ -81,7 +85,21 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
       - name: Build plugins
-        run: ./gradlew build --no-daemon
+        run: |
+          set -euo pipefail
+          # Maven Central answers 429 when several jobs resolve the same
+          # artifacts at once. Retry only that case; a compile error fails now.
+          log=$(mktemp)
+          for attempt in 1 2 3 4; do
+            if ./gradlew build --no-daemon 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 4 ]] || ! grep -q '429' "$log"; then
+              exit 1
+            fi
+            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
+            sleep $((attempt * 20))
+          done
 
       - name: Stage plugin jars
         run: |
@@ -89,6 +107,8 @@ jobs:
           mkdir -p server/plugins
           find plugins -path '*/build/libs/*.jar' ! -name '*-slim.jar' -exec cp -f {} server/plugins/ \;
           count="$(find server/plugins -name '*.jar' | wc -l | tr -d ' ')"
+          # RPEngine and RPE Paintball are fetched by the Dockerfile from
+          # docker/bundled-plugins.lock. This count is the first-party jars.
           test "$count" -eq 5
           find server/plugins -name '*.jar' -exec ls -lh {} \;
 

@@ -125,7 +125,7 @@ tests/jvm-opts.sh
 # Compact object header harness (copy-only safety, parsers, stubbed run)
 tests/compact-headers.sh
 
-# Boot the pinned Paper build in a scratch directory with the plugin jars
+# Boot the pinned Paper build with the plugin jars, RPEngine, and RPE Paintball
 ./gradlew build && tests/paper-plugin-boot.sh
 
 # Run tests for specific plugin

@@ -23,6 +23,15 @@ class PaintballAutoJoinPlugin : JavaPlugin() {
 
         logger.info("${pluginMeta.name} v${pluginMeta.version} has been enabled!")
         logger.info(enabledStatus(settings))
+        // RPEPaintball depends on RPEngine, and this plugin soft-depends on
+        // RPEPaintball, so both are already enabled when they are installed.
+        logPresence("RPEPaintball")
+        logPresence("RPEngine")
+    }
+
+    private fun logPresence(name: String) {
+        val found = server.pluginManager.getPlugin(name)
+        logger.info(presenceMessage(name, found?.pluginMeta?.version, found?.isEnabled == true))
     }
 
     override fun onDisable() {

@@ -54,7 +54,29 @@ RUN set -e && \
     fi && \
     echo "Download complete: $(du -h /download/paper.jar | cut -f1)"
 
-# Stage 2: Runtime
+# Stage 2: RPEngine release jar and RPE Paintball built from the pinned fork
+# commit. Pins live in docker/bundled-plugins.lock (URL + sha256, and the git
+# SHA). This stage does not copy plugin data directories.
+FROM eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13 AS bundled-plugins
+
+RUN apk add --no-cache \
+    bash \
+    ca-certificates \
+    curl \
+    findutils \
+    git \
+    unzip
+
+WORKDIR /src
+COPY docker/bundled-plugins.lock /src/docker/bundled-plugins.lock
+COPY scripts/bundled-plugins-lib.sh /src/scripts/bundled-plugins-lib.sh
+COPY scripts/fetch-bundled-plugins.sh /src/scripts/fetch-bundled-plugins.sh
+
+RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh && \
+    GRADLE_USER_HOME=/tmp/gradle /src/scripts/fetch-bundled-plugins.sh --out /bundled && \
+    rm -rf /tmp/gradle
+
+# Stage 3: Runtime
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 LABEL org.opencontainers.image.authors="KevinTCoughlin"
@@ -102,7 +124,9 @@ ENV TZ=UTC \
 
 # Immutable server files live outside /data so a volume mounted there does
 # not hide the jar. Plugin jars in server/plugins (for example after
-# `./gradlew deployToServer`) are copied into the data volume on startup.
+# `./gradlew deployToServer`) and the bundled third-party jars are copied
+# into the data volume's plugins directory on startup. Config files and
+# plugin data directories already on the volume are not replaced.
 RUN mkdir -p /opt/minecraft/defaults/config /opt/minecraft/plugins /data && \
     chown -R minecraft:minecraft /opt/minecraft /data
 
@@ -114,6 +138,8 @@ COPY --chown=minecraft:minecraft server/bukkit.yml /opt/minecraft/defaults/
 COPY --chown=minecraft:minecraft server/spigot.yml /opt/minecraft/defaults/
 COPY --chown=minecraft:minecraft server/config/ /opt/minecraft/defaults/config/
 COPY --chown=minecraft:minecraft server/plugins/ /opt/minecraft/plugins/
+COPY --from=bundled-plugins --chown=minecraft:minecraft /bundled/*.jar /opt/minecraft/plugins/
+COPY --from=bundled-plugins --chown=minecraft:minecraft /bundled/.bundled-replace /opt/minecraft/plugins/.bundled-replace
 
 RUN chmod 755 /opt/minecraft/entrypoint.sh /opt/minecraft/jvm-opts.sh && \
     chown -R minecraft:minecraft /opt/minecraft /data
