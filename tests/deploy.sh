@@ -46,6 +46,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 
 "${ROOT_DIR}/tests/image-prune.sh"
+"${ROOT_DIR}/tests/backup.sh"
 "${ROOT_DIR}/tests/server-update-tags.sh"
 "${ROOT_DIR}/tests/server-update-rollback.sh"
 
