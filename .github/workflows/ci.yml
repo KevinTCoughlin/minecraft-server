@@ -54,6 +54,9 @@ jobs:
       - name: Test bundled plugin lock and volume copy
         run: tests/bundled-plugins.sh
 
+      - name: Test disabled bundled plugins
+        run: tests/disabled-plugins.sh
+
   build:
     runs-on: ubuntu-latest
     permissions:
@@ -89,7 +92,22 @@ jobs:
         uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Build all plugins
-        run: ./gradlew build --no-daemon
+        run: |
+          set -euo pipefail
+          # Maven Central answers 429 when several jobs resolve the same
+          # artifacts at once. The wait grows by a minute each time.
+          # Retry only that case; a compile error fails now.
+          log=$(mktemp)
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew build --no-daemon 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+              exit 1
+            fi
+            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
+            sleep $((attempt * 60))
+          done
 
       - name: Validate shell scripts
         run: |

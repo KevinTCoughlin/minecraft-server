@@ -31,6 +31,7 @@ on:
       - 'tests/paper-plugin-boot.sh'
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
+      - 'scripts/disabled-plugins.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   pull_request:
@@ -46,6 +47,7 @@ on:
       - 'tests/paper-plugin-boot.sh'
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
+      - 'scripts/disabled-plugins.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   workflow_dispatch:
@@ -97,7 +99,22 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
       - name: Build plugins against the pinned Paper API
-        run: ./gradlew build --no-daemon
+        run: |
+          set -euo pipefail
+          # Maven Central answers 429 when several jobs resolve the same
+          # artifacts at once. The wait grows by a minute each time.
+          # Retry only that case; a compile error fails now.
+          log=$(mktemp)
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew build --no-daemon 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+              exit 1
+            fi
+            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
+            sleep $((attempt * 60))
+          done
 
       - name: Boot Paper ${{ env.MC_VERSION }} build ${{ env.PAPER_BUILD }} with the plugin jars
         env:
@@ -110,7 +127,19 @@ jobs:
       # Source compatibility. check compiles and runs the tests without
       # rebuilding the jars, so the jars above stay the ones that shipped.
       - name: Compile and test against the Paper ${{ env.MC_VERSION }} API
-        run: ./gradlew check --no-daemon -PpaperApi="$PAPER_API"
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          for attempt in 1 2 3 4 5; do
+            if ./gradlew check --no-daemon -PpaperApi="$PAPER_API" 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+              exit 1
+            fi
+            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
+            sleep $((attempt * 60))
+          done
 
       - name: Upload server log on failure
         if: failure()

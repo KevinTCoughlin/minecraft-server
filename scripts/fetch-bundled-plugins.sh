@@ -185,9 +185,29 @@ if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
     export GRADLE_USER_HOME
 fi
 mkdir -p "$GRADLE_USER_HOME"
+# Maven Central answers 429 when several jobs resolve the same artifacts.
+# The wait grows by a minute. A compile error still fails immediately.
 (
     cd "$work"
-    ./gradlew --no-daemon shadowJar
+    log=$(mktemp)
+    status=0
+    for attempt in 1 2 3 4 5; do
+        status=0
+        ./gradlew --no-daemon shadowJar >"$log" 2>&1 || status=$?
+        cat "$log"
+        if [[ "$status" -eq 0 ]]; then
+            rm -f "$log"
+            exit 0
+        fi
+        if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+            rm -f "$log"
+            exit "$status"
+        fi
+        echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry." >&2
+        sleep $((attempt * 60))
+    done
+    rm -f "$log"
+    exit "$status"
 )
 
 built=()
