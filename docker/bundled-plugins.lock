@@ -21,6 +21,12 @@ RPE_PAINTBALL_VERSION=0.5.2
 RPE_PAINTBALL_REPO=https://github.com/KevinTCoughlin/rpe-paintball.git
 RPE_PAINTBALL_COMMIT=a7a4422bd0d565ab3438d372aa4430f45f6c3224
 
+# rpe-paintball's Gradle 8.10.2 cannot run on Java 25 (class file major
+# version 69). The image stage already has a JDK 21. A host whose java is
+# not 21, including CI, downloads this Temurin 21 JDK and checks the sha256.
+TEMURIN_21_URL=https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
+TEMURIN_21_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+
 # Jar globs removed from the data volume's plugins directory before the baked
 # jar is copied, so a hand-placed older copy is not loaded beside it. These
 # match files only. RPEngine's config directory and RPEPaintball's arenas.yml
