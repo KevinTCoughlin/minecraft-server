@@ -3,7 +3,8 @@
 # Back up the minecraft-dev data dir (worlds, plugins and their data, configs,
 # whitelist/ops) to ~/backups/minecraft/<prefix>-<timestamp>.tar.zst.
 # While the server runs: save-off, save-all flush, archive, save-on.
-# Keeps the newest ${MC_BACKUP_KEEP:-7} archives per prefix.
+# Keeps the newest ${MC_BACKUP_KEEP:-7} archives per prefix. An archive that does
+# not read back or has no level.dat is deleted and the run fails.
 #
 #   mc-backup                 daily archive (prefix "daily")
 #   mc-backup --tag pre-update  archive before an update (own retention)
@@ -22,9 +23,11 @@ while (($#)); do
     esac
 done
 [[ "${prefix}" =~ ^[a-z0-9-]+$ ]] || { echo "bad tag" >&2; exit 2; }
+# 0, a negative or a word would prune every archive, the new one included.
+KEEP="${MC_BACKUP_KEEP:-7}"
+[[ "${KEEP}" =~ ^[1-9][0-9]*$ ]] || { echo "MC_BACKUP_KEEP must be a whole number of at least 1" >&2; exit 2; }
 ((lock)) && mc_lock
 
-KEEP="${MC_BACKUP_KEEP:-7}"
 mkdir -p "${MC_BACKUP_DIR}"
 chmod 700 "${MC_BACKUP_DIR}"
 ts=$(date +%Y%m%d-%H%M%S)
@@ -75,18 +78,27 @@ tar -C "${MC_DATA}" --zstd \
     log "warning: tar reported changed files (exit 1); verifying the archive"
 }
 save_on
-mv "${out}.part" "${out}"
-chmod 600 "${out}"
+chmod 600 "${out}.part"
 
-# Verify the archive reads back and contains level.dat.
-listing=$(tar --zstd -tf "${out}")
+# Verify before the archive gets its name: retention counts every named
+# archive and mc-offsite uploads the newest daily-*.tar.zst. On failure the
+# EXIT trap deletes the .part file.
+listing=$(tar --zstd -tf "${out}.part") || { log "error: ${out}.part does not read back"; exit 1; }
 entries=$(wc -l <<<"${listing}")
-grep -q '/level\.dat$' <<<"${listing}" || { log "error: ${out} has no level.dat"; exit 1; }
+grep -q '/level\.dat$' <<<"${listing}" || { log "error: ${out}.part has no level.dat"; exit 1; }
+mv "${out}.part" "${out}"
 log "backup ${out} ($(du -h "${out}" | cut -f1), ${entries} entries) verified"
 
-# Retention per prefix. Names are timestamped; ls -t picks the newest mtimes.
-# shellcheck disable=SC2012
-mapfile -t old < <(ls -1t "${MC_BACKUP_DIR}/${prefix}-"*.tar.zst 2>/dev/null | tail -n +$((KEEP + 1)))
+# Retention per prefix, newest mtime first. Only names this script writes
+# count, so `--tag pre` leaves pre-update-* alone and daily leaves daily-test-*.
+own=()
+for f in "${MC_BACKUP_DIR}/${prefix}-"*.tar.zst; do
+    if [[ "${f##*/}" =~ ^${prefix}-[0-9]{8}-[0-9]{6}\.tar\.zst$ ]]; then
+        own+=("${f}")
+    fi
+done
+# shellcheck disable=SC2012 # the names are ours: no spaces or newlines
+mapfile -t old < <(ls -1t -- "${own[@]}" | tail -n +$((KEEP + 1)))
 for f in "${old[@]}"; do
     rm -f -- "${f}"
     log "pruned ${f}"
