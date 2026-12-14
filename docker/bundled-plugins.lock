@@ -20,7 +20,7 @@ RPENGINE_SHA256=ce249e0bf569dee7a6003598592e396dbb63df3241b360444fc657d930b4aa7c
 
 RPE_PAINTBALL_VERSION=0.5.2
 RPE_PAINTBALL_REPO=https://github.com/KevinTCoughlin/rpe-paintball.git
-RPE_PAINTBALL_COMMIT=8bc1f9aab126f26f9d44cda00e2d35288e090df9
+RPE_PAINTBALL_COMMIT=5eb1d0d4df074230f5ab9e8a9ec0fe6a15d179ba
 
 # Jar globs removed from the data volume's plugins directory before the baked
 # jar is copied, so a hand-placed older copy is not loaded beside it. These
