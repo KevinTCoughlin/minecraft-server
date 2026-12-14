@@ -184,6 +184,17 @@ DEPLOY_PORT=22
 # scripts/jvm-opts.sh — off unless set to true
 COMPACT_OBJECT_HEADERS=true
 
+# Custom image entrypoint (docker/entrypoint.sh). Comma or space separated.
+# A plugin name or a jar basename, case-insensitive: blackjack, BlackjackPlugin,
+# blackjack-plugin-1.0.0.jar, RPEngine, RPE-paintball, ArenaAnnouncer.
+# Skips copying those baked jars and moves a previously copied copy to
+# plugins/.disabled/. Jars the image does not bundle are left in place.
+# A name that matches nothing is logged and the container still starts.
+# BUNDLED_PLUGINS=0 only changes tests/paper-plugin-boot.sh (it leaves RPEngine
+# and RPE Paintball out of that boot). The image still copies every baked jar
+# unless this list names it.
+DISABLED_PLUGINS=blackjack
+
 # measure-compact-headers.sh
 WARMUP_SECONDS=120
 SOAK_SECONDS=180
@@ -248,7 +259,7 @@ A fun plugin that adds a `/fart` command:
 See [plugins/fart-plugin/README.md](plugins/fart-plugin/README.md) for details.
 
 #### RPEngine and RPE Paintball
-The image downloads [RPEngine 0.3.6](https://github.com/resourcepack-ai/rp-engine/releases/tag/v0.3.6) and checks its SHA-256, and builds [RPE Paintball](https://github.com/KevinTCoughlin/rpe-paintball) from commit `a7a4422`. That commit is paintball 0.5.2 plus the Paper 26.3 firing fix and the game event API. Pins are in [`docker/bundled-plugins.lock`](docker/bundled-plugins.lock). On startup the entrypoint copies those jars into the data volume's `plugins/` directory and removes an older jar of the same plugin. Config files and arena files already on the volume are left in place.
+The image downloads [RPEngine 0.3.6](https://github.com/resourcepack-ai/rp-engine/releases/tag/v0.3.6) and checks its SHA-256, and builds [RPE Paintball](https://github.com/KevinTCoughlin/rpe-paintball) from commit `a7a4422`. That commit is paintball 0.5.2 plus the Paper 26.3 firing fix and the game event API. Pins are in [`docker/bundled-plugins.lock`](docker/bundled-plugins.lock). On startup the entrypoint copies those jars into the data volume's `plugins/` directory and removes an older jar of the same plugin. Config files and arena files already on the volume are left in place. `DISABLED_PLUGINS` skips named baked jars and moves a previously copied copy to `plugins/.disabled/`. See [Environment Variables](#environment-variables).
 
 #### PaintballAutoJoin
 On login, waits for Geyser and RP Engine, runs `/pb join <arena>` as the player, then `/pb start <arena>` when auto-start is on. `/pb leave` and `/mv tp` are not overridden. RPE Paintball and Multiverse-Core are soft dependencies. The enable log names RPEngine and RPE Paintball when they are already installed.

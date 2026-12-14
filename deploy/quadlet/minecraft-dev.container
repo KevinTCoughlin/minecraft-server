@@ -34,6 +34,10 @@ Volume=%h/minecraft-dev/data:/data
 EnvironmentFile=%h/.config/minecraft-dev/rcon.env
 Environment=MEMORY=2G
 Environment=TZ=America/Los_Angeles
+# Baked plugins are copied into /data/plugins on every start. List one here
+# to leave it off (comma or space separated). A symlink to /dev/null is
+# replaced with the jar unless the plugin is named.
+# Environment=DISABLED_PLUGINS=blackjack
 ReadOnly=true
 Tmpfs=/tmp:rw,nosuid,size=256m
 DropCapability=ALL

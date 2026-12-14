@@ -31,6 +31,7 @@ on:
       - 'tests/paper-plugin-boot.sh'
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
+      - 'scripts/disabled-plugins.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   pull_request:
@@ -46,6 +47,7 @@ on:
       - 'tests/paper-plugin-boot.sh'
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
+      - 'scripts/disabled-plugins.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   workflow_dispatch:

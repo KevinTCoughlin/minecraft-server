@@ -37,6 +37,8 @@ MC_VERSION=26.4 PAPER_BUILD=62 BUNDLED_PLUGINS=0 \
 
 With no settings, `tests/paper-plugin-boot.sh` boots the build in `server/.paper-version`.
 
+`DISABLED_PLUGINS` is a different switch. It tells the container entrypoint which baked jars to skip, and this alpha check does not set it, so every first-party plugin is still required to enable. `BUNDLED_PLUGINS=0` only leaves RPEngine and RPE Paintball out of the boot directory. Setting both still boots the first-party jars; a name that is not in that directory (such as `RPEngine` while `BUNDLED_PLUGINS=0`) is a warning and the boot continues. When `DISABLED_PLUGINS` names a jar that is in the boot, that plugin must not enable.
+
 ### Trying 26.4 on a copy
 
 Each of these is an explicit choice, and none of them is a default. Use a copy of `/data`, never the live volume: the first 26.4 boot cannot be undone, 26.4 is alpha, players need a 26.4 client, and Geyser and Floodgate do not load.

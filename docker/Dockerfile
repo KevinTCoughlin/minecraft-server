@@ -125,13 +125,15 @@ ENV TZ=UTC \
 # Immutable server files live outside /data so a volume mounted there does
 # not hide the jar. Plugin jars in server/plugins (for example after
 # `./gradlew deployToServer`) and the bundled third-party jars are copied
-# into the data volume's plugins directory on startup. Config files and
-# plugin data directories already on the volume are not replaced.
+# into the data volume's plugins directory on startup. DISABLED_PLUGINS
+# skips named baked jars and moves a previously copied copy aside. Config
+# files and plugin data directories already on the volume are not replaced.
 RUN mkdir -p /opt/minecraft/defaults/config /opt/minecraft/plugins /data && \
     chown -R minecraft:minecraft /opt/minecraft /data
 
 COPY --from=downloader --chown=minecraft:minecraft /download/paper.jar /opt/minecraft/paper.jar
 COPY --chown=minecraft:minecraft scripts/jvm-opts.sh /opt/minecraft/jvm-opts.sh
+COPY --chown=minecraft:minecraft scripts/disabled-plugins.sh /opt/minecraft/disabled-plugins.sh
 COPY --chown=minecraft:minecraft docker/entrypoint.sh /opt/minecraft/entrypoint.sh
 COPY --chown=minecraft:minecraft server/server.properties /opt/minecraft/defaults/
 COPY --chown=minecraft:minecraft server/bukkit.yml /opt/minecraft/defaults/

@@ -82,6 +82,13 @@ run:
         -v {{DATA_VOLUME}}:/data
         -v {{VOLUME}}:/data/{{WORLD}}
         -e RCON_PASSWORD="$rcon_password"
+    )
+    # Comma or space separated baked plugin names to leave off.
+    # Example: DISABLED_PLUGINS=blackjack just run
+    if [[ -n "${DISABLED_PLUGINS:-}" ]]; then
+        args+=(-e "DISABLED_PLUGINS=${DISABLED_PLUGINS}")
+    fi
+    args+=(
         {{IMAGE}}
     )
     {{ENGINE}} "${args[@]}"

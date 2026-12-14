@@ -109,6 +109,10 @@ services:
       - "19132:19132/udp" # Bedrock/Geyser
 
     environment:
+      # DISABLED_PLUGINS is for the custom image (docker/Dockerfile), which
+      # copies baked jars into /data/plugins on every start. This itzg service
+      # bind-mounts server/plugins and does not read the variable. Example for
+      # a custom-image service: DISABLED_PLUGINS: "blackjack,example"
       # Server type
       TYPE: "PAPER"
       # Paper 26.3 build 277 includes the fire-damage, potion-splash, and respawn-radius fixes.

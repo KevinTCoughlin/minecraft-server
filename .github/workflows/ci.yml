@@ -54,6 +54,9 @@ jobs:
       - name: Test bundled plugin lock and volume copy
         run: tests/bundled-plugins.sh
 
+      - name: Test disabled bundled plugins
+        run: tests/disabled-plugins.sh
+
   build:
     runs-on: ubuntu-latest
     permissions:

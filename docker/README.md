@@ -48,6 +48,20 @@ docker run -d \
 
 Build the first-party plugins into the image first if you want them baked in: `./gradlew deployToServer` copies the jars to `server/plugins/`, and the image copies those into `/data/plugins` on startup. RPEngine and RPE Paintball are fetched during the image build from [`bundled-plugins.lock`](bundled-plugins.lock). The entrypoint copies jars only. A config or arena file already on the data volume is not replaced.
 
+Leave a baked plugin off with `DISABLED_PLUGINS` (comma or space separated, case-insensitive). Add `-e DISABLED_PLUGINS="blackjack,example"` to the `docker run` above. A value can be a plugin name or a jar basename: `blackjack`, `BlackjackPlugin`, `blackjack-plugin-1.0.0.jar`, `RPEngine`, `RPE-paintball`, `ArenaAnnouncer`, `paintball-autojoin`. The entrypoint skips that jar and moves a previously copied copy to `/data/plugins/.disabled/`. A symlink at the jar name, including one pointed at `/dev/null`, is removed and not followed. Jars the image does not bundle stay where they are. A name that matches nothing is logged and startup continues. `just run` forwards `DISABLED_PLUGINS` when it is set. `BUNDLED_PLUGINS=0` is the Paper 26.4 boot check (`tests/paper-plugin-boot.sh`); the image still copies every baked jar unless this list names it.
+
+The Compose file in this directory runs the itzg image, which bind-mounts `server/plugins` and does not read `DISABLED_PLUGINS`. For that stack, omit the jar from `server/plugins` instead. A custom-image Compose service sets the variable on the service:
+
+```yaml
+services:
+  minecraft:
+    image: minecraft-server:latest
+    environment:
+      DISABLED_PLUGINS: "blackjack,example"
+    volumes:
+      - minecraft-data:/data
+```
+
 **Important**: The Dockerfile must be built from the repository root as the build context, not from the `docker/` directory, because it copies config files from `server/`.
 
 ## Configuration
@@ -60,6 +74,7 @@ Edit `docker-compose.yml` to customize:
 - **Configs**: on first start, `prepare-data` copies `server.properties`, `bukkit.yml`, `spigot.yml`, and the Paper world defaults into the data volume. itzg then turns RCON on in that copy so `docker stop` can save the world. Port 25575 is not published. The files in `server/` are not modified.
 - **Version**: `VERSION` environment variable (default: 26.3) and `PAPER_BUILD` (default: 277)
 - **Server Settings**: Various `SERVER_*` environment variables
+- **Baked plugins**: the itzg service in `docker-compose.yml` bind-mounts `server/plugins` and does not read `DISABLED_PLUGINS`. The custom image does. A Compose service that uses the custom image sets `DISABLED_PLUGINS` (for example `blackjack,example`) to skip those jars.
 - **Ports**: Change port mappings if needed
 
 ### Custom Dockerfile

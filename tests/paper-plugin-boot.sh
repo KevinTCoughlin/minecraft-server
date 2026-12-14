@@ -15,7 +15,10 @@
 #
 # RPEngine 0.3.6 does not enable on that alpha build, so the 26.4 command
 # leaves the bundled jars out. With no BUNDLED_PLUGINS set, the 26.3 boot
-# includes them.
+# includes them. DISABLED_PLUGINS is separate: it omits named jars from
+# this boot and requires that those plugins do not enable. CI leaves it
+# unset. BUNDLED_PLUGINS=0 still skips the RPEngine download when
+# DISABLED_PLUGINS is also set; a name that is not in the boot is a warning.
 #
 # The server runs in a new, empty directory with a flat world, on a loopback
 # port, with RCON and query off. Nothing under server/ is written. Only
@@ -33,6 +36,12 @@
 #                     enable. ArenaAnnouncer must hook the paintball events,
 #                     and PaintballAutoJoin must log that both plugins are
 #                     installed. 0 skips that download and those checks.
+#   DISABLED_PLUGINS  Comma or space separated plugin names or jar basenames
+#                     to leave out of this boot (case-insensitive). Each
+#                     excluded plugin must not enable. A name that is not
+#                     among the jars in this boot, including RPEngine when
+#                     BUNDLED_PLUGINS=0, is a warning and does not fail.
+#                     Unset boots every jar.
 #   BOOT_DIR          Scratch directory. It must be empty or not exist, and is
 #                     kept. Default: a temporary directory, removed on exit.
 #   SERVER_PORT       Loopback port. Default: a random port from 20000 to 39999.
@@ -44,8 +53,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck disable=SC1091 # lock helper lives in scripts/ and is shellchecked on its own
+# shellcheck disable=SC1091 # helpers live in scripts/ and are shellchecked on their own
 source "$ROOT_DIR/scripts/bundled-plugins-lib.sh"
+# shellcheck disable=SC1091
+source "$ROOT_DIR/scripts/disabled-plugins.sh"
 API_URL="https://fill.papermc.io/v3"
 API_ORIGIN="https://fill.papermc.io"
 USER_AGENT="${PAPER_USER_AGENT:-minecraft-server-plugin-boot/1.0 (https://github.com/KevinTCoughlin/minecraft-server)}"
@@ -116,6 +127,40 @@ fi
 for jar in "${JARS[@]}"; do
     [[ -s "$jar" ]] || die "Plugin jar not found: $jar"
 done
+
+# DISABLED_PLUGINS drops jars from this boot. BUNDLED_PLUGINS=0 has already
+# left RPEngine and RPE Paintball out of JARS, so naming them here warns
+# and the first-party jars still boot.
+ACTIVE_JARS=()
+DISABLED_JARS=()
+for jar in "${JARS[@]}"; do
+    if plugin_jar_disabled "$jar"; then
+        DISABLED_JARS+=("$jar")
+        echo "DISABLED_PLUGINS: not booting $(basename "$jar")"
+    else
+        ACTIVE_JARS+=("$jar")
+    fi
+done
+if [[ -n "${DISABLED_PLUGINS:-}" ]]; then
+    disabled_plugins_warn_unknown "${JARS[@]}"
+fi
+if [[ ${#ACTIVE_JARS[@]} -eq 0 ]]; then
+    die "DISABLED_PLUGINS excluded every plugin jar"
+fi
+JARS=("${ACTIVE_JARS[@]}")
+
+# True when a disabled jar's name matches this Bukkit or bundle name.
+name_was_disabled() {
+    local name="$1"
+    local jar
+    [[ ${#DISABLED_JARS[@]} -gt 0 ]] || return 1
+    for jar in "${DISABLED_JARS[@]}"; do
+        if plugin_token_matches "$name" "${jar##*/}"; then
+            return 0
+        fi
+    done
+    return 1
+}
 
 # Java.
 if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
@@ -203,6 +248,13 @@ for jar in "${JARS[@]}"; do
     cp "$jar" "$SERVER_DIR/plugins/"
     echo "Plugin: $(basename "$jar")"
 done
+if [[ ${#DISABLED_JARS[@]} -gt 0 ]]; then
+    for jar in "${DISABLED_JARS[@]}"; do
+        if [[ -e "$SERVER_DIR/plugins/${jar##*/}" || -L "$SERVER_DIR/plugins/${jar##*/}" ]]; then
+            die "Disabled plugin was copied: ${jar##*/}"
+        fi
+    done
+fi
 
 echo "eula=true" > "$SERVER_DIR/eula.txt"
 cat > "$SERVER_DIR/server.properties" << EOF
@@ -259,6 +311,16 @@ if grep -F -q "Could not load plugin " "$LOG_FILE"; then
     fail "A plugin jar failed to load on Paper ${MC_VERSION} build ${PAPER_BUILD}"
 fi
 for plugin in $EXPECTED_PLUGINS; do
+    if name_was_disabled "$plugin"; then
+        if grep -E -q "\[${plugin}\] ${plugin} v[^ ]+ has been enabled!" "$LOG_FILE"; then
+            fail "${plugin} enabled even though DISABLED_PLUGINS excluded it"
+        fi
+        if grep -F -q "Enabling ${plugin} v" "$LOG_FILE"; then
+            fail "${plugin} enabled even though DISABLED_PLUGINS excluded it"
+        fi
+        echo "Not enabled: ${plugin}"
+        continue
+    fi
     if grep -F -q "Error occurred while enabling ${plugin} " "$LOG_FILE"; then
         fail "${plugin} failed to enable on Paper ${MC_VERSION} build ${PAPER_BUILD}"
     fi
@@ -285,21 +347,42 @@ if [[ "$BUNDLED_PLUGINS" == "1" ]]; then
         fi
         echo "Enabled: ${name} v${version}"
     }
-    require_bundled RPEngine "$rpengine_version"
-    require_bundled RPEPaintball "$paintball_version"
-    if ! grep -F -q "Paintball adapter is listening for PaintballHitEvent" "$LOG_FILE"; then
-        fail "ArenaAnnouncer did not hook RPEPaintball events"
+    bundled_present=1
+    if name_was_disabled RPEngine; then
+        if grep -F -q "Enabling RPEngine v${rpengine_version}" "$LOG_FILE"; then
+            fail "RPEngine enabled even though DISABLED_PLUGINS excluded it"
+        fi
+        echo "Not enabled: RPEngine"
+        bundled_present=0
+    else
+        require_bundled RPEngine "$rpengine_version"
     fi
-    if grep -F -q "Paintball adapter is dormant" "$LOG_FILE"; then
-        fail "ArenaAnnouncer left the paintball adapter dormant"
+    if name_was_disabled RPEPaintball; then
+        if grep -F -q "Enabling RPEPaintball v${paintball_version}" "$LOG_FILE"; then
+            fail "RPEPaintball enabled even though DISABLED_PLUGINS excluded it"
+        fi
+        echo "Not enabled: RPEPaintball"
+        bundled_present=0
+    else
+        require_bundled RPEPaintball "$paintball_version"
     fi
-    if ! grep -F -q "RPEPaintball v${paintball_version} is installed." "$LOG_FILE"; then
-        fail "PaintballAutoJoin did not detect RPEPaintball"
+    if [[ "$bundled_present" -eq 1 ]]; then
+        if ! grep -F -q "Paintball adapter is listening for PaintballHitEvent" "$LOG_FILE"; then
+            fail "ArenaAnnouncer did not hook RPEPaintball events"
+        fi
+        if grep -F -q "Paintball adapter is dormant" "$LOG_FILE"; then
+            fail "ArenaAnnouncer left the paintball adapter dormant"
+        fi
+        if ! grep -F -q "RPEPaintball v${paintball_version} is installed." "$LOG_FILE"; then
+            fail "PaintballAutoJoin did not detect RPEPaintball"
+        fi
+        if ! grep -F -q "RPEngine v${rpengine_version} is installed." "$LOG_FILE"; then
+            fail "PaintballAutoJoin did not detect RPEngine"
+        fi
+        echo "ArenaAnnouncer hooked RPEPaintball; PaintballAutoJoin saw RPEngine and RPEPaintball"
+    else
+        echo "Skipping paintball hook checks because DISABLED_PLUGINS excluded RPEngine or RPE Paintball"
     fi
-    if ! grep -F -q "RPEngine v${rpengine_version} is installed." "$LOG_FILE"; then
-        fail "PaintballAutoJoin did not detect RPEngine"
-    fi
-    echo "ArenaAnnouncer hooked RPEPaintball; PaintballAutoJoin saw RPEngine and RPEPaintball"
 fi
 if ls "$SERVER_DIR"/crash-reports/*.txt >/dev/null 2>&1; then
     fail "The server wrote a crash report"

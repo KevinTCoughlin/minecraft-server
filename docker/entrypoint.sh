@@ -20,6 +20,20 @@ if [[ $# -gt 0 ]]; then
     exit 1
 fi
 
+# Image installs the helper next to this script. The repo keeps it in scripts/.
+_entry_dir="${BASH_SOURCE[0]%/*}"
+if [[ -f "${_entry_dir}/disabled-plugins.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${_entry_dir}/disabled-plugins.sh"
+elif [[ -f "${_entry_dir}/../scripts/disabled-plugins.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${_entry_dir}/../scripts/disabled-plugins.sh"
+else
+    echo "disabled-plugins.sh was not found next to the entrypoint" >&2
+    exit 1
+fi
+unset _entry_dir
+
 # Image paths. MC_ENTRY_DATA_DIR and MC_ENTRY_HOME are for the fake-JVM test;
 # the container does not set them.
 DATA_DIR="${MC_ENTRY_DATA_DIR:-/data}"
@@ -60,11 +74,129 @@ copy_if_missing() {
     fi
 }
 
+# Remove a regular file, or unlink a symlink without following it.
+unlink_file_or_symlink() {
+    local path="$1"
+    if [[ -L "$path" ]]; then
+        rm -- "$path"
+        return 0
+    fi
+    if [[ -f "$path" ]]; then
+        rm -f -- "$path"
+        return 0
+    fi
+    return 1
+}
+
+# Move a previously copied bundled jar to plugins/.disabled/. A symlink is
+# unlinked and its target is left alone. A /dev/null symlink becomes nothing.
+move_bundled_jar_aside() {
+    local path="$1"
+    local disabled_dir="$2"
+    local base aside
+
+    base="${path##*/}"
+    if [[ -L "$path" ]]; then
+        rm -- "$path"
+        echo "Removed symlink ${base} from plugins/ (disabled bundled plugin); did not follow it"
+        return 0
+    fi
+    if [[ ! -e "$path" ]]; then
+        return 0
+    fi
+    if [[ ! -f "$path" ]]; then
+        echo "Refusing to move ${path}: not a file" >&2
+        exit 1
+    fi
+    if [[ -L "$disabled_dir" ]]; then
+        echo "Refusing to move ${base} into ${disabled_dir}: that path is a symlink" >&2
+        exit 1
+    fi
+    mkdir -p "$disabled_dir"
+    aside="${disabled_dir}/${base}"
+    if [[ -L "$aside" || -f "$aside" ]]; then
+        unlink_file_or_symlink "$aside" || true
+    elif [[ -e "$aside" ]]; then
+        echo "Refusing to move ${base} onto ${aside}: not a file" >&2
+        exit 1
+    fi
+    mv -- "$path" "$aside"
+    echo "Moved bundled plugin ${base} aside to plugins/.disabled/${base}"
+}
+
+# True when NEEDLE is one of the remaining arguments.
+jar_is_listed() {
+    local needle="$1"
+    shift
+    local item
+    for item in "$@"; do
+        [[ "$item" == "$needle" ]] && return 0
+    done
+    return 1
+}
+
+# True when GLOB belongs to one of the disabled baked jars: the jar basename
+# matches the glob, or the glob is another filename of that same plugin
+# (RPEngine.jar and RPEngine-*.jar, RPEPaintball.jar and RPE-paintball-*.jar).
+glob_matches_disabled_jar() {
+    local glob="$1"
+    shift
+    local jar base stem glob_body glob_key stem_key
+    glob_body=$(disabled_plugins_lower "$glob")
+    glob_body="${glob_body//\*/}"
+    glob_body="${glob_body%.jar}"
+    glob_key=$(disabled_plugins_alnum "$glob_body")
+    for jar in "$@"; do
+        base="${jar##*/}"
+        # The glob comes from .bundled-replace (RPEngine-*.jar and similar).
+        # shellcheck disable=SC2254
+        case "$base" in
+            $glob) return 0 ;;
+        esac
+        [[ ${#glob_key} -ge 3 ]] || continue
+        stem=$(disabled_plugins_stem "$(disabled_plugins_base "$base")")
+        stem_key=$(disabled_plugins_alnum "$stem")
+        if [[ "$glob_key" == "$stem_key" ]]; then
+            return 0
+        fi
+        stem_key=$(disabled_plugins_alnum "${stem%-plugin}")
+        if [[ "$glob_key" == "$stem_key" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Copy one baked jar. A symlink at the destination is removed first so the
+# write cannot follow it (a plugins/*.jar -> /dev/null link used to swallow
+# the copy). The link's target is not changed.
+install_bundled_jar() {
+    local jar="$1"
+    local data_plugins="$2"
+    local base dest
+
+    base="${jar##*/}"
+    dest="${data_plugins}/${base}"
+    if [[ -L "$dest" ]]; then
+        rm -- "$dest"
+        echo "Replaced symlink plugins/${base} with the bundled jar; did not follow it"
+    elif [[ -e "$dest" && ! -f "$dest" ]]; then
+        echo "Refusing to copy bundled plugin ${base} onto ${dest}: not a file" >&2
+        exit 1
+    fi
+    cp -f -- "$jar" "$dest"
+}
+
 # Copy baked jars into the data volume's plugins directory.
+# DISABLED_PLUGINS skips named jars and moves a previously copied copy of
+# that same bundled jar to plugins/.disabled/. Jars the image does not
+# bundle are left where they are. BUNDLED_PLUGINS is not read: that variable
+# only changes which jars tests/paper-plugin-boot.sh downloads.
 # .bundled-replace lists jar globs (one per line). Other files that match a
 # glob are removed so a hand-placed older jar is not loaded beside the baked
-# one. Only files directly in plugins/ are removed or copied. Config and arena
-# directories under plugins/ are left as they are.
+# one. When the baked jar those globs belong to is disabled, the matches are
+# moved aside instead. Only files directly in plugins/ are removed or copied.
+# Config and arena directories under plugins/ are left as they are.
 sync_plugin_jars() {
     local plugins_dir="$1"
     local data_plugins="$2"
@@ -77,6 +209,16 @@ sync_plugin_jars() {
     fi
     shopt -s nullglob
 
+    local jars=()
+    local disabled=()
+    local jar
+    for jar in "$plugins_dir"/*.jar; do
+        jars+=("$jar")
+        if plugin_jar_disabled "$jar"; then
+            disabled+=("$jar")
+        fi
+    done
+
     local manifest="${plugins_dir}/.bundled-replace"
     if [[ -f "$manifest" ]]; then
         local glob old base
@@ -86,21 +228,52 @@ sync_plugin_jars() {
                 echo "Refusing plugin replace pattern: ${glob}" >&2
                 exit 1
             fi
+            if [[ ${#disabled[@]} -gt 0 ]] && glob_matches_disabled_jar "$glob" "${disabled[@]}"; then
+                for old in "$data_plugins"/$glob; do
+                    [[ -e "$old" || -L "$old" ]] || continue
+                    move_bundled_jar_aside "$old" "$data_plugins/.disabled"
+                done
+                continue
+            fi
             for old in "$data_plugins"/$glob; do
-                [[ -f "$old" ]] || continue
+                [[ -e "$old" || -L "$old" ]] || continue
                 base=${old##*/}
                 if [[ -f "${plugins_dir}/${base}" ]]; then
                     continue
                 fi
-                rm -f -- "$old"
+                if [[ -L "$old" ]]; then
+                    rm -- "$old"
+                    echo "Removed symlink ${base} from plugins/ (bundled plugin replace); did not follow it"
+                    continue
+                fi
+                if [[ -f "$old" ]]; then
+                    rm -f -- "$old"
+                fi
             done
         done < "$manifest"
     fi
 
-    local jar
-    for jar in "$plugins_dir"/*.jar; do
-        cp -f -- "$jar" "$data_plugins/"
-    done
+    local dest listed
+    if [[ ${#jars[@]} -gt 0 ]]; then
+        for jar in "${jars[@]}"; do
+            listed=0
+            if [[ ${#disabled[@]} -gt 0 ]] && jar_is_listed "$jar" "${disabled[@]}"; then
+                listed=1
+            fi
+            if [[ "$listed" -eq 1 ]]; then
+                echo "Skipping bundled plugin ${jar##*/} (DISABLED_PLUGINS)"
+                dest="${data_plugins}/${jar##*/}"
+                if [[ -e "$dest" || -L "$dest" ]]; then
+                    move_bundled_jar_aside "$dest" "$data_plugins/.disabled"
+                fi
+                continue
+            fi
+            install_bundled_jar "$jar" "$data_plugins"
+        done
+        disabled_plugins_warn_unknown "${jars[@]}"
+    else
+        disabled_plugins_warn_unknown
+    fi
 
     if [[ "$nullglob_was" -eq 0 ]]; then
         shopt -u nullglob
