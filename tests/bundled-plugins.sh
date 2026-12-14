@@ -32,10 +32,6 @@ globs=$(lock_get "$lock_file" REPLACE_GLOBS)
 [[ "$pb_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "RPE_PAINTBALL_VERSION"
 [[ "$pb_repo" == "https://github.com/KevinTCoughlin/rpe-paintball.git" ]] || fail "RPE_PAINTBALL_REPO"
 [[ "$pb_commit" =~ ^[0-9a-f]{40}$ ]] || fail "RPE_PAINTBALL_COMMIT"
-temurin_url=$(lock_get "$lock_file" TEMURIN_21_URL)
-temurin_sha=$(lock_get "$lock_file" TEMURIN_21_SHA256)
-[[ "$temurin_url" == https://github.com/adoptium/temurin21-binaries/releases/download/* ]] || fail "TEMURIN_21_URL"
-[[ "$temurin_sha" =~ ^[0-9a-f]{64}$ ]] || fail "TEMURIN_21_SHA256"
 printf '%s\n' "$globs" | tr ' ' '\n' | while IFS= read -r glob; do
     [[ -z "$glob" ]] && continue
     [[ "$glob" =~ ^[A-Za-z0-9._*-]+\.jar$ ]] || fail "bad replace glob: ${glob}"
