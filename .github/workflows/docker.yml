@@ -14,6 +14,8 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'scripts/jvm-opts.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
       - 'tests/docker-stop-early.sh'
@@ -31,6 +33,8 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'scripts/jvm-opts.sh'
+      - 'scripts/fetch-bundled-plugins.sh'
+      - 'scripts/bundled-plugins-lib.sh'
       - 'tests/docker-smoke.sh'
       - 'tests/docker-smoke-nolimit.sh'
       - 'tests/docker-stop-early.sh'
@@ -89,6 +93,8 @@ jobs:
           mkdir -p server/plugins
           find plugins -path '*/build/libs/*.jar' ! -name '*-slim.jar' -exec cp -f {} server/plugins/ \;
           count="$(find server/plugins -name '*.jar' | wc -l | tr -d ' ')"
+          # RPEngine and RPE Paintball are fetched by the Dockerfile from
+          # docker/bundled-plugins.lock. This count is the first-party jars.
           test "$count" -eq 5
           find server/plugins -name '*.jar' -exec ls -lh {} \;
 

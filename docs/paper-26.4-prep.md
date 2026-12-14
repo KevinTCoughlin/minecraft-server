@@ -19,7 +19,7 @@ The jar's `version.json`: Minecraft 26.4, world version 5136, protocol 778, data
 
 ### The 26.4 compatibility check
 
-`.github/workflows/paper-compat.yml` ("Paper 26.4 Compatibility (alpha)") runs when a pull request or a push to `main` touches the plugins, the Gradle build, or `server/.paper-version`. It builds the first-party plugins as they ship, against the 26.3 API. It boots Paper 26.4 build 62 with those jars in a scratch directory and requires each of them to enable, `Done`, and a clean `stop`. Then it compiles and tests the plugins against the 26.4 API.
+`.github/workflows/paper-compat.yml` ("Paper 26.4 Compatibility (alpha)") runs when a pull request or a push to `main` touches the plugins, the Gradle build, `server/.paper-version`, or the bundled-plugin pin. It builds the first-party plugins as they ship, against the 26.3 API. It boots Paper 26.4 build 62 with those jars (`BUNDLED_PLUGINS=0`) and requires each of them to enable, `Done`, and a clean `stop`. Then it compiles and tests the first-party plugins against the 26.4 API. RPEngine 0.3.6 is not in that directory: on 26.4 build 62 its enable throws `NoSuchMethodError: Server.Spigot.getConfig()`, RPE Paintball then cannot see the engine, and ArenaAnnouncer's paintball hook hits a closed classloader. The 26.3 boot in CI is the check that those two jars enable.
 
 It is a signal for an alpha line. It is not a required check, and the release and image workflows do not depend on it. A red run means a plugin change would not load on 26.4. That has to be fixed before the switch, not before the next 26.3 release.
 
@@ -27,7 +27,7 @@ The same check runs locally. The server it starts uses a new temporary directory
 
 ```bash
 ./gradlew build
-MC_VERSION=26.4 PAPER_BUILD=62 \
+MC_VERSION=26.4 PAPER_BUILD=62 BUNDLED_PLUGINS=0 \
   PAPER_SHA256=3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1 \
   tests/paper-plugin-boot.sh
 
@@ -109,7 +109,7 @@ Commit `f728a12` ("Fix respawn radius only covering part of the square", #14390)
 
 ## First-party plugins
 
-`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `arena-announcer-plugin` registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present. Vanilla PvP damage and death listeners are registered only when `adapters.vanilla-pvp.mode` is `allowlist` and `worlds` is non-empty. The shipped config leaves that off, so a boot does not register them. The boot check includes ArenaAnnouncer. RPE Paintball is not in the boot directory, so the paintball adapter enables and stays dormant.
+`example-plugin`, `blackjack-plugin`, and `fart-plugin` were read in full. `paintball-autojoin-plugin` was added after that read. It schedules `/pb join` and `/pb start` from `PlayerJoinEvent` only, and it does not listen for damage, potions, or respawn. `arena-announcer-plugin` registers RPE Paintball's custom events (`ai.resourcepack.addons.paintball.api.event.*`) by reflection when that plugin is present. Vanilla PvP damage and death listeners are registered only when `adapters.vanilla-pvp.mode` is `allowlist` and `worlds` is non-empty. The shipped config leaves that off, so a boot does not register them. The boot check includes ArenaAnnouncer. It also downloads RPEngine and builds RPE Paintball from `docker/bundled-plugins.lock`, and requires ArenaAnnouncer to hook the paintball events and PaintballAutoJoin to log that both plugins are installed. `BUNDLED_PLUGINS=0` boots without those jars; the paintball adapter then stays dormant.
 
 | Concern | Result |
 | --- | --- |
@@ -179,6 +179,8 @@ Packets after the acknowledgement use the new settings. The old immediate switch
 | WorldEdit | Not vendored. Docs say 7.4.0. | **7.4.6** (Hangar, Paper 1.21.4–26.3, 2026-10-15) | Hangar's newest, 7.4.6, lists Paper up to 26.3, not 26.4. Block API only; retest `//set`, `//copy`, `//stack` on a copy before relying on it. |
 | Multiverse-Core | Not vendored. Docs say 5.5.2. | **5.8.2** (Hangar, 1.18.2–26.3, 2026-10-26) | Hangar's newest, 5.8.2, lists Paper up to 26.3, not 26.4. On 26.4 it enables but warns that `bukkit.yml` is missing, so default world generators from it are not loaded. Retest world loading (`mv list`, `mv tp`) on a copy. 5.5.2 does not list 26.3. |
 | Parkour (A5H73Y) | Not vendored. Docs say 7.2.5. | Newest release is **7.2.8** (2026-06-24). CurseForge lists it through **26.2**, not 26.3. | Not listed for 26.3 or 26.4. Course deaths are this plugin's counter. Retest courses and checkpoints on a copy. It does not implement the login protocol. |
+| RPEngine | Baked from the GitHub release in `docker/bundled-plugins.lock` | **0.3.6** (2026-12-11), SHA-256 `ce249e0bf569dee7a6003598592e396dbb63df3241b360444fc657d930b4aa7c`. Paintball's `MIN_ENGINE` is 0.2.3, so 0.3.6 is new enough. `api-version` is `1.19`. Enables on 26.3 build 277. | **Does not enable on 26.4 build 62.** `NoSuchMethodError: org.bukkit.Server$Spigot.getConfig()` in `RPEnginePlugin.behindProxy`. The plugin logs that 26.4 is newer than the build knows and then disables itself. There is no newer release than 0.3.6. |
+| RPE Paintball | Built from `KevinTCoughlin/rpe-paintball` commit `a7a4422` (no GitHub release on the fork) | Version string **0.5.2**, plus the Paper 26.3 marker-firing fix and the game event API. Depends on RPEngine. Enables on 26.3 build 277, and ArenaAnnouncer hooks its events there. | **Does not enable on 26.4 build 62**, because RPEngine did not. `NoClassDefFoundError: ai.resourcepack.engine.RPEnginePlugin`. ArenaAnnouncer's hook then throws `zip file closed` on that classloader, so the 26.4 signal boots with `BUNDLED_PLUGINS=0`. |
 | DeathBan Pro | Named in `CLAUDE.md` only | Unknown; no jar in git | Retest fatal fire and respawn if it is still installed. |
 | ViaVersion / ViaBackwards / ProtocolLib / PacketEvents | Not referenced in Gradle or `server/plugins` | Do not add them for 26.3 | ViaVersion **5.13.0** (2026-12-11) adds 26.4 client support, so 26.4 clients can join a 26.3 server: an alternative to upgrading the world now. ViaBackwards **5.13.0** adds 26.4 server support, so 26.3 clients could join a 26.4 server. Neither is installed here. |
 

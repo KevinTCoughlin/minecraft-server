@@ -51,6 +51,9 @@ jobs:
         if: runner.os == 'Linux'
         run: tests/entrypoint-stop.sh
 
+      - name: Test bundled plugin lock and volume copy
+        run: tests/bundled-plugins.sh
+
   build:
     runs-on: ubuntu-latest
     permissions:
@@ -104,6 +107,20 @@ jobs:
           done < <(find setup.sh scripts ops tests docker/entrypoint.sh deploy -type f | sort)
           bash -n "${shell_files[@]}"
           shellcheck "${shell_files[@]}"
+
+      - name: Boot Paper with first-party and bundled plugins
+        env:
+          BOOT_DIR: ${{ runner.temp }}/paper-plugin-boot
+        run: tests/paper-plugin-boot.sh
+
+      - name: Upload Paper boot log on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paper-plugin-boot-log
+          path: ${{ runner.temp }}/paper-plugin-boot/server.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Publish test report
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1

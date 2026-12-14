@@ -9,9 +9,13 @@
 # With no settings that is the build in server/.paper-version. To try the
 # plugins on another build, name it. Paper 26.4 build 62 is an ALPHA build:
 #
-#   MC_VERSION=26.4 PAPER_BUILD=62 \
+#   MC_VERSION=26.4 PAPER_BUILD=62 BUNDLED_PLUGINS=0 \
 #     PAPER_SHA256=3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1 \
 #     tests/paper-plugin-boot.sh
+#
+# RPEngine 0.3.6 does not enable on that alpha build, so the 26.4 command
+# leaves the bundled jars out. With no BUNDLED_PLUGINS set, the 26.3 boot
+# includes them.
 #
 # The server runs in a new, empty directory with a flat world, on a loopback
 # port, with RCON and query off. Nothing under server/ is written. Only
@@ -24,6 +28,11 @@
 #   PAPER_SHA256      SHA-256 the jar must have. Default: the one Fill publishes.
 #   EXPECTED_PLUGINS  Plugin names that must enable.
 #                     Default: "BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin ArenaAnnouncer".
+#   BUNDLED_PLUGINS   1 (default) also downloads RPEngine and builds RPE Paintball
+#                     from docker/bundled-plugins.lock, and requires both to
+#                     enable. ArenaAnnouncer must hook the paintball events,
+#                     and PaintballAutoJoin must log that both plugins are
+#                     installed. 0 skips that download and those checks.
 #   BOOT_DIR          Scratch directory. It must be empty or not exist, and is
 #                     kept. Default: a temporary directory, removed on exit.
 #   SERVER_PORT       Loopback port. Default: a random port from 20000 to 39999.
@@ -35,10 +44,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC1091 # lock helper lives in scripts/ and is shellchecked on its own
+source "$ROOT_DIR/scripts/bundled-plugins-lib.sh"
 API_URL="https://fill.papermc.io/v3"
 API_ORIGIN="https://fill.papermc.io"
 USER_AGENT="${PAPER_USER_AGENT:-minecraft-server-plugin-boot/1.0 (https://github.com/KevinTCoughlin/minecraft-server)}"
 EXPECTED_PLUGINS="${EXPECTED_PLUGINS:-BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin ArenaAnnouncer}"
+BUNDLED_PLUGINS="${BUNDLED_PLUGINS:-1}"
 SERVER_PORT="${SERVER_PORT:-$((20000 + RANDOM % 20000))}"
 MAX_RAM="${MAX_RAM:-1G}"
 STARTUP_TIMEOUT="${STARTUP_TIMEOUT:-300}"
@@ -91,6 +103,16 @@ else
     done < <(find "$ROOT_DIR/plugins" -path '*/build/libs/*.jar' ! -name '*-slim.jar' | sort)
 fi
 [[ ${#JARS[@]} -gt 0 ]] || die "No plugin jars found. Run ./gradlew build first."
+if [[ "$BUNDLED_PLUGINS" != "0" && "$BUNDLED_PLUGINS" != "1" ]]; then
+    die "BUNDLED_PLUGINS must be 0 or 1"
+fi
+if [[ "$BUNDLED_PLUGINS" == "1" ]]; then
+    bundled_dir="${BUNDLED_PLUGINS_DIR:-$ROOT_DIR/build/bundled-plugins}"
+    "$ROOT_DIR/scripts/fetch-bundled-plugins.sh" --out "$bundled_dir"
+    while IFS= read -r jar; do
+        JARS+=("$jar")
+    done < <(find "$bundled_dir" -maxdepth 1 -type f -name '*.jar' | sort)
+fi
 for jar in "${JARS[@]}"; do
     [[ -s "$jar" ]] || die "Plugin jar not found: $jar"
 done
@@ -247,6 +269,37 @@ for plugin in $EXPECTED_PLUGINS; do
 done
 if grep -F -q "Error occurred while enabling " "$LOG_FILE"; then
     fail "A plugin failed to enable on Paper ${MC_VERSION} build ${PAPER_BUILD}"
+fi
+if [[ "$BUNDLED_PLUGINS" == "1" ]]; then
+    lock_file="${BUNDLED_PLUGINS_LOCK:-$ROOT_DIR/docker/bundled-plugins.lock}"
+    rpengine_version=$(lock_get "$lock_file" RPENGINE_VERSION)
+    paintball_version=$(lock_get "$lock_file" RPE_PAINTBALL_VERSION)
+    require_bundled() {
+        local name="$1"
+        local version="$2"
+        if grep -F -q "Disabling ${name} v${version}" "$LOG_FILE"; then
+            fail "${name} v${version} disabled itself during startup"
+        fi
+        if ! grep -F -q "Enabling ${name} v${version}" "$LOG_FILE"; then
+            fail "${name} v${version} did not enable on Paper ${MC_VERSION} build ${PAPER_BUILD}"
+        fi
+        echo "Enabled: ${name} v${version}"
+    }
+    require_bundled RPEngine "$rpengine_version"
+    require_bundled RPEPaintball "$paintball_version"
+    if ! grep -F -q "Paintball adapter is listening for PaintballHitEvent" "$LOG_FILE"; then
+        fail "ArenaAnnouncer did not hook RPEPaintball events"
+    fi
+    if grep -F -q "Paintball adapter is dormant" "$LOG_FILE"; then
+        fail "ArenaAnnouncer left the paintball adapter dormant"
+    fi
+    if ! grep -F -q "RPEPaintball v${paintball_version} is installed." "$LOG_FILE"; then
+        fail "PaintballAutoJoin did not detect RPEPaintball"
+    fi
+    if ! grep -F -q "RPEngine v${rpengine_version} is installed." "$LOG_FILE"; then
+        fail "PaintballAutoJoin did not detect RPEngine"
+    fi
+    echo "ArenaAnnouncer hooked RPEPaintball; PaintballAutoJoin saw RPEngine and RPEPaintball"
 fi
 if ls "$SERVER_DIR"/crash-reports/*.txt >/dev/null 2>&1; then
     fail "The server wrote a crash report"

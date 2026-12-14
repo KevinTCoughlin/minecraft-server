@@ -46,7 +46,7 @@ docker run -d \
   minecraft-server:latest
 ```
 
-Build plugins into the image first if you want them baked in: `./gradlew deployToServer` copies the jars to `server/plugins/`, and the image copies those into `/data/plugins` on startup.
+Build the first-party plugins into the image first if you want them baked in: `./gradlew deployToServer` copies the jars to `server/plugins/`, and the image copies those into `/data/plugins` on startup. RPEngine and RPE Paintball are fetched during the image build from [`bundled-plugins.lock`](bundled-plugins.lock). The entrypoint copies jars only. A config or arena file already on the data volume is not replaced.
 
 **Important**: The Dockerfile must be built from the repository root as the build context, not from the `docker/` directory, because it copies config files from `server/`.
 
@@ -67,10 +67,11 @@ Edit `docker-compose.yml` to customize:
 The custom Dockerfile:
 
 1. **Downloads Paper** - Fetches the pinned Paper 26.3 build from Paper's Fill v3 API
-2. **Multi-stage build** - Smaller final image
-3. **Security hardened** - Non-root user, read-only root, dropped capabilities, digest-pinned base image
-4. **Eclipse Temurin** - Uses Eclipse Foundation's OpenJDK
-5. **JVM flags** - Aikar's G1 set from `scripts/jvm-opts.sh`. `-XX:+UseCompactObjectHeaders` stays off: the image does not set `COMPACT_OBJECT_HEADERS`. See [Not enabled: compact object headers](../docs/experimental-features.md#not-enabled-compact-object-headers).
+2. **Bundles RPEngine and RPE Paintball** - Downloads the pinned RPEngine release (URL and SHA-256 in `bundled-plugins.lock`) and builds RPE Paintball from the pinned fork commit. The runtime image receives the jars only, not plugin data directories.
+3. **Multi-stage build** - Smaller final image
+4. **Security hardened** - Non-root user, read-only root, dropped capabilities, digest-pinned base image
+5. **Eclipse Temurin** - Uses Eclipse Foundation's OpenJDK
+6. **JVM flags** - Aikar's G1 set from `scripts/jvm-opts.sh`. `-XX:+UseCompactObjectHeaders` stays off: the image does not set `COMPACT_OBJECT_HEADERS`. See [Not enabled: compact object headers](../docs/experimental-features.md#not-enabled-compact-object-headers).
 
 Build arguments:
 

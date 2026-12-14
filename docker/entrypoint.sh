@@ -56,6 +56,53 @@ copy_if_missing() {
     fi
 }
 
+# Copy baked jars into the data volume's plugins directory.
+# .bundled-replace lists jar globs (one per line). Other files that match a
+# glob are removed so a hand-placed older jar is not loaded beside the baked
+# one. Only files directly in plugins/ are removed or copied. Config and arena
+# directories under plugins/ are left as they are.
+sync_plugin_jars() {
+    local plugins_dir="$1"
+    local data_plugins="$2"
+    [[ -d "$plugins_dir" ]] || return 0
+    mkdir -p "$data_plugins"
+
+    local nullglob_was=0
+    if shopt -q nullglob; then
+        nullglob_was=1
+    fi
+    shopt -s nullglob
+
+    local manifest="${plugins_dir}/.bundled-replace"
+    if [[ -f "$manifest" ]]; then
+        local glob old base
+        while IFS= read -r glob || [[ -n "$glob" ]]; do
+            [[ -z "$glob" || "$glob" == \#* ]] && continue
+            if [[ ! "$glob" =~ ^[A-Za-z0-9._*-]+\.jar$ ]]; then
+                echo "Refusing plugin replace pattern: ${glob}" >&2
+                exit 1
+            fi
+            for old in "$data_plugins"/$glob; do
+                [[ -f "$old" ]] || continue
+                base=${old##*/}
+                if [[ -f "${plugins_dir}/${base}" ]]; then
+                    continue
+                fi
+                rm -f -- "$old"
+            done
+        done < "$manifest"
+    fi
+
+    local jar
+    for jar in "$plugins_dir"/*.jar; do
+        cp -f -- "$jar" "$data_plugins/"
+    done
+
+    if [[ "$nullglob_was" -eq 0 ]]; then
+        shopt -u nullglob
+    fi
+}
+
 if [[ -d "$DEFAULTS_DIR" ]]; then
     copy_if_missing "$DEFAULTS_DIR/server.properties" "$DATA_DIR/server.properties"
     copy_if_missing "$DEFAULTS_DIR/bukkit.yml" "$DATA_DIR/bukkit.yml"
@@ -71,13 +118,7 @@ if [[ ! -f "$DATA_DIR/eula.txt" ]] || ! grep -q 'eula=true' "$DATA_DIR/eula.txt"
     printf 'eula=true\n' > "$DATA_DIR/eula.txt"
 fi
 
-if [[ -d "$PLUGINS_DIR" ]]; then
-    shopt -s nullglob
-    for jar in "$PLUGINS_DIR"/*.jar; do
-        cp -f "$jar" "$DATA_DIR/plugins/"
-    done
-    shopt -u nullglob
-fi
+sync_plugin_jars "$PLUGINS_DIR" "$DATA_DIR/plugins"
 
 if [[ -n "${RCON_PASSWORD:-}" ]]; then
     if [[ ! "$RCON_PASSWORD" =~ ^[A-Za-z0-9_-]+$ ]]; then

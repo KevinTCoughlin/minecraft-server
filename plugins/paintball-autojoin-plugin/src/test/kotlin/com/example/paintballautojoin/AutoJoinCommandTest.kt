@@ -56,4 +56,15 @@ class AutoJoinCommandTest {
             enabledStatus(AutoJoinSettings.defaults),
         )
     }
+
+    @Test
+    fun `presence log names an enabled plugin and a missing one`() {
+        assertEquals("RPEPaintball v0.5.2 is installed.", presenceMessage("RPEPaintball", "0.5.2", true))
+        assertEquals("RPEngine v0.3.6 is installed.", presenceMessage("RPEngine", "0.3.6", true))
+        assertEquals("RPEPaintball is not installed.", presenceMessage("RPEPaintball", null, false))
+        assertEquals(
+            "RPEngine v0.3.6 is installed but not enabled.",
+            presenceMessage("RPEngine", "0.3.6", false),
+        )
+    }
 }

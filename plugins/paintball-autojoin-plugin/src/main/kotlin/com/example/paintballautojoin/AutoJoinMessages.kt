@@ -17,6 +17,17 @@ internal const val FALLBACK_RETRY_TICKS: Long = 20L
 internal fun enabledStatus(settings: AutoJoinSettings): String =
     "PaintballAutoJoin enabled=${settings.enabled} arena=${settings.arena} world=${settings.world} joinDelay=${settings.joinDelayTicks}t"
 
+/**
+ * What to log when a soft dependency is already loaded.
+ * [version] is null when the plugin is absent. A plugin that loaded and then
+ * disabled itself is not treated as ready.
+ */
+internal fun presenceMessage(name: String, version: String?, enabled: Boolean): String = when {
+    version.isNullOrEmpty() -> "$name is not installed."
+    !enabled -> "$name v$version is installed but not enabled."
+    else -> "$name v$version is installed."
+}
+
 internal fun reloadedMessage(settings: AutoJoinSettings): Component =
     Component.text(
         "PaintballAutoJoin reloaded: enabled=${settings.enabled} auto-start=${settings.autoStart}",

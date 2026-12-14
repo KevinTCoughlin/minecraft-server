@@ -13,9 +13,10 @@
 # show "Enabling DeathBanPro v<version>" and no enable error, or the old jar
 # goes back and the server restarts on it.
 #
-# The image copies its own baked jars (blackjack, example, fart) into
-# /data/plugins with cp -f on every start; other jars in the bind-mounted data
-# dir are left alone, so DeathBanPro is not clobbered.
+# The image copies its baked jars into /data/plugins on every start. Jars
+# named like an older RPEngine or RPE Paintball build are removed so Paper
+# does not load two copies. Plugin data directories are not touched, and
+# other jars (DeathBanPro, Geyser, Floodgate, Chunky) are left alone.
 set -euo pipefail
 # shellcheck disable=SC1091 # installed beside this script; shellchecked on its own
 source "$(dirname "$(readlink -f "$0")")/mc-lib.sh"
