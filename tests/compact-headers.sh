@@ -321,8 +321,23 @@ printf 'keep\n' > "$LIVE_SERVER/parkour/marker"
 bash -c 'exec -a "java -jar paper.jar --nogui" sleep 120' &
 LIVE_PID=$!
 printf '%s\n' "$LIVE_PID" > "$LIVE_SERVER/server.pid"
-if ! ps -p "$LIVE_PID" -o args= | grep -q 'paper.jar'; then
-    fail "could not mark the fake server process as paper.jar"
+# exec -a is not visible to ps until the shell has been replaced. On a busy
+# macOS runner that replacement can lose the race with an immediate check.
+marked=0
+ps_args=""
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    ps_args=$(ps -p "$LIVE_PID" -o args= 2>/dev/null || true)
+    if [[ "$ps_args" == *"paper.jar"* ]]; then
+        marked=1
+        break
+    fi
+    if ! kill -0 "$LIVE_PID" 2>/dev/null; then
+        break
+    fi
+    sleep 0.1
+done
+if [[ "$marked" -eq 0 ]]; then
+    fail "could not mark the fake server process as paper.jar (ps: ${ps_args:-empty})"
 fi
 run_refused env SERVER_DIR="$LIVE_SERVER" "$MEASURE" measure \
     --world "$LIVE_SERVER/parkour" \
