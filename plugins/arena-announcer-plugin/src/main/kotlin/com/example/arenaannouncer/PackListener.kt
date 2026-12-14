@@ -1,5 +1,6 @@
 package com.example.arenaannouncer
 
+import com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent
 import net.kyori.adventure.resource.ResourcePackInfo
 import net.kyori.adventure.resource.ResourcePackRequest
@@ -17,8 +18,23 @@ import java.util.concurrent.ConcurrentHashMap
  * Java clients get the audio pack during configuration, stacked with
  * `replace(false)` so another server pack is left in place. Join is the
  * fallback when configuration did not run. Bedrock packs are not sent here.
+ *
+ * A player is offered the pack once per connection. The mark is cleared when
+ * the connection closes, not on quit: a player who leaves during
+ * configuration (declines a required pack, or closes the game on the
+ * download screen) never joins, so no [PlayerQuitEvent] fires for them.
  */
-class PackListener(private val plugin: ArenaAnnouncerPlugin) : Listener {
+class PackListener internal constructor(
+    private val packOffer: () -> PackOffer?,
+    private val forget: (UUID) -> Unit,
+    private val attachAdapters: () -> Unit,
+) : Listener {
+    constructor(plugin: ArenaAnnouncerPlugin) : this(
+        packOffer = { plugin.packOffer },
+        forget = { plugin.engine.forget(it) },
+        attachAdapters = { plugin.attachExternalAdapters() },
+    )
+
     private val offered = ConcurrentHashMap.newKeySet<UUID>()
 
     @EventHandler
@@ -36,13 +52,18 @@ class PackListener(private val plugin: ArenaAnnouncerPlugin) : Listener {
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
-        offered.remove(event.player.uniqueId)
-        plugin.engine.forget(event.player.uniqueId)
+        forget(event.player.uniqueId)
+    }
+
+    /** Fires for every closed connection, including one that never reached join. */
+    @EventHandler
+    fun onConnectionClose(event: PlayerConnectionCloseEvent) {
+        offered.remove(event.playerUniqueId)
     }
 
     @EventHandler
     fun onServerLoad(event: ServerLoadEvent) {
-        plugin.attachExternalAdapters()
+        attachAdapters()
     }
 
     fun clearOffered() {
@@ -50,7 +71,7 @@ class PackListener(private val plugin: ArenaAnnouncerPlugin) : Listener {
     }
 
     private fun send(audience: net.kyori.adventure.audience.Audience, id: UUID) {
-        val offer = plugin.packOffer
+        val offer = packOffer()
         if (offer == null) {
             offered.remove(id)
             return
