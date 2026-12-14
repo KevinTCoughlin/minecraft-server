@@ -11,6 +11,10 @@
 
 set -euo pipefail
 
+# A closed console FIFO returns EPIPE. Ignore the signal so a late "stop"
+# write cannot abort this script before Java has been reaped.
+trap '' PIPE
+
 if [[ $# -gt 0 ]]; then
     echo "This image starts Paper from its entrypoint. Pass settings with environment variables, not command arguments." >&2
     exit 1
@@ -208,11 +212,13 @@ server_is_ready() {
 now_ms() {
     local ms
     ms=$(date +%s%3N 2>/dev/null || true)
-    if [[ "$ms" =~ ^[0-9]+$ ]]; then
-        printf '%s\n' "$ms"
-    else
-        printf '%s000\n' "$(date +%s)"
+    # 13 digits is seconds plus milliseconds. Anything else is a fallback so a
+    # short or failed read cannot look like a huge jump.
+    if [[ ! "$ms" =~ ^[0-9]{13}$ ]]; then
+        ms=$(date +%s 2>/dev/null || printf '0')
+        ms="${ms}000"
     fi
+    printf '%s\n' "$ms" || true
 }
 
 # True once the server has logged that it is shutting down. A second "stop"
@@ -258,11 +264,21 @@ maybe_retry_stop() {
     [[ -f "$STOP_LOCK/at" ]] || return 0
     local sent_at now
     sent_at=$(<"$STOP_LOCK/at")
-    now=$(now_ms)
+    now=$(now_ms || true)
     if [[ ! "$sent_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]]; then
         return 0
     fi
+    # A reading that is not 13 digits, or a jump of more than a minute, is a
+    # bad clock sample. Refresh it instead of sending a second "stop".
+    if [[ ! "$sent_at" =~ ^[0-9]{13}$ || ! "$now" =~ ^[0-9]{13}$ ]]; then
+        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
+        return 0
+    fi
     if [[ $((now - sent_at)) -lt $((STOP_RETRY_SECONDS * 1000)) ]]; then
+        return 0
+    fi
+    if [[ $((now - sent_at)) -gt 60000 ]]; then
+        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
         return 0
     fi
     if [[ -z "$JAVA_PID" ]] || ! kill -0 "$JAVA_PID" 2>/dev/null; then
