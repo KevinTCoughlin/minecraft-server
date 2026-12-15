@@ -30,7 +30,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'  # Eclipse Foundation OpenJDK
-          cache: 'gradle'
+          # setup-gradle owns ~/.gradle. cache: gradle here restores a user
+          # home first, and setup-gradle then skips the dependency cache.
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -52,7 +53,7 @@ jobs:
           fi
 
       - name: Build plugins
-        run: ./gradlew build --no-daemon -Pversion="${{ steps.version.outputs.VERSION }}"
+        run: scripts/gradle-retry.sh ./gradlew build --no-daemon -Pversion="${{ steps.version.outputs.VERSION }}"
 
       - name: Prepare release artifacts
         run: |

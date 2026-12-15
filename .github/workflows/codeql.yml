@@ -47,7 +47,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Build with Gradle
-        run: ./gradlew classes testClasses --no-daemon --no-build-cache
+        run: scripts/gradle-retry.sh ./gradlew classes testClasses --no-daemon --no-build-cache
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

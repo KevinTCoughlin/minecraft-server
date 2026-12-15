@@ -77,8 +77,9 @@ WORKDIR /src
 COPY docker/bundled-plugins.lock /src/docker/bundled-plugins.lock
 COPY scripts/bundled-plugins-lib.sh /src/scripts/bundled-plugins-lib.sh
 COPY scripts/fetch-bundled-plugins.sh /src/scripts/fetch-bundled-plugins.sh
+COPY scripts/gradle-retry.sh /src/scripts/gradle-retry.sh
 
-RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh && \
+RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh /src/scripts/gradle-retry.sh && \
     GRADLE_USER_HOME=/tmp/gradle /src/scripts/fetch-bundled-plugins.sh --out /bundled --only engine && \
     rm -rf /tmp/gradle
 
@@ -102,9 +103,10 @@ WORKDIR /src
 COPY docker/bundled-plugins.lock /src/docker/bundled-plugins.lock
 COPY scripts/bundled-plugins-lib.sh /src/scripts/bundled-plugins-lib.sh
 COPY scripts/fetch-bundled-plugins.sh /src/scripts/fetch-bundled-plugins.sh
+COPY scripts/gradle-retry.sh /src/scripts/gradle-retry.sh
 COPY --from=rp-engine /bundled/RPEngine-*.jar /engine/
 
-RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh && \
+RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh /src/scripts/gradle-retry.sh && \
     engine="$(find /engine -maxdepth 1 -type f -name 'RPEngine-*.jar' -print -quit)" && \
     test -n "$engine" && test -f "$engine" && \
     GRADLE_USER_HOME=/tmp/gradle ENGINE_JAR="$engine" \
