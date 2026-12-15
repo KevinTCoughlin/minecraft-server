@@ -33,6 +33,7 @@ on:
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
       - 'scripts/disabled-plugins.sh'
+      - 'scripts/gradle-retry.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   pull_request:
@@ -49,6 +50,7 @@ on:
       - 'scripts/fetch-bundled-plugins.sh'
       - 'scripts/bundled-plugins-lib.sh'
       - 'scripts/disabled-plugins.sh'
+      - 'scripts/gradle-retry.sh'
       - 'docker/bundled-plugins.lock'
       - '.github/workflows/paper-compat.yml'
   workflow_dispatch:
@@ -89,7 +91,8 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: 'gradle'
+          # setup-gradle owns ~/.gradle. cache: gradle here restores a user
+          # home first, and setup-gradle then skips the dependency cache.
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -100,22 +103,7 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
       - name: Build plugins against the pinned Paper API
-        run: |
-          set -euo pipefail
-          # Maven Central answers 429 when several jobs resolve the same
-          # artifacts at once. The wait grows by a minute each time.
-          # Retry only that case; a compile error fails now.
-          log=$(mktemp)
-          for attempt in 1 2 3 4 5; do
-            if ./gradlew build --no-daemon 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
-              exit 1
-            fi
-            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
-            sleep $((attempt * 60))
-          done
+        run: scripts/gradle-retry.sh ./gradlew build --no-daemon
 
       - name: Boot Paper ${{ env.MC_VERSION }} build ${{ env.PAPER_BUILD }} with the plugin jars
         env:
@@ -129,19 +117,7 @@ jobs:
       # Source compatibility. check compiles and runs the tests without
       # rebuilding the jars, so the jars above stay the ones that shipped.
       - name: Compile and test against the Paper ${{ env.MC_VERSION }} API
-        run: |
-          set -euo pipefail
-          log=$(mktemp)
-          for attempt in 1 2 3 4 5; do
-            if ./gradlew check --no-daemon -PpaperApi="$PAPER_API" 2>&1 | tee "$log"; then
-              exit 0
-            fi
-            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
-              exit 1
-            fi
-            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry."
-            sleep $((attempt * 60))
-          done
+        run: scripts/gradle-retry.sh ./gradlew check --no-daemon -PpaperApi="$PAPER_API"
 
       - name: Upload server log on failure
         if: failure()

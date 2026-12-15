@@ -15,8 +15,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck disable=SC1091 # helper lives beside this script and is shellchecked on its own
+# shellcheck disable=SC1091 # helpers live beside this script and are shellchecked on their own
 source "${ROOT_DIR}/scripts/bundled-plugins-lib.sh"
+# shellcheck disable=SC1091
+source "${ROOT_DIR}/scripts/gradle-retry.sh"
 
 LOCK_FILE="${BUNDLED_PLUGINS_LOCK:-${ROOT_DIR}/docker/bundled-plugins.lock}"
 OUT=""
@@ -193,8 +195,8 @@ checkout_commit() {
     chmod +x "${work}/gradlew"
 }
 
-# Maven Central answers 429 when several jobs resolve the same artifacts.
-# The wait grows by a minute. A compile error still fails immediately.
+# Maven Central 429s and dropped connections are retried. A compile error
+# still fails immediately. See scripts/gradle-retry.sh.
 gradle_shadow() {
     local work="$1"
     local java_home="$2"
@@ -204,25 +206,7 @@ gradle_shadow() {
         export JAVA_HOME="$java_home"
         export PATH="${JAVA_HOME}/bin:${PATH}"
         cd "$work"
-        log=$(mktemp)
-        status=0
-        for attempt in 1 2 3 4 5; do
-            status=0
-            ./gradlew --no-daemon shadowJar >"$log" 2>&1 || status=$?
-            cat "$log"
-            if [[ "$status" -eq 0 ]]; then
-                rm -f "$log"
-                exit 0
-            fi
-            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
-                rm -f "$log"
-                exit "$status"
-            fi
-            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry." >&2
-            sleep $((attempt * 60))
-        done
-        rm -f "$log"
-        exit "$status"
+        gradle_retry ./gradlew --no-daemon shadowJar
     )
 }
 

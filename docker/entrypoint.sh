@@ -47,11 +47,25 @@ READY_FLAG=/tmp/minecraft-server-ready
 STOP_FLAG=/tmp/minecraft-stop-requested
 STOP_LOCK=/tmp/minecraft-stop-once
 # Seconds to wait after "stop" before deciding the server ignored it.
-# MC_STOP_RETRY_SECONDS is for tests. The wait is measured in milliseconds:
-# date +%s can make a 2s wait look elapsed after a little more than 1s.
+# MC_STOP_RETRY_SECONDS is for tests. The wait is monotonic milliseconds from
+# /proc/uptime. Wall-clock time is not used: a step of a few seconds used to
+# look like the wait had already elapsed and a second "stop" was written
+# while the server was already shutting down.
 STOP_RETRY_SECONDS="${MC_STOP_RETRY_SECONDS:-2}"
 if [[ ! "$STOP_RETRY_SECONDS" =~ ^[0-9]+$ ]]; then
     echo "MC_STOP_RETRY_SECONDS must be a non-negative integer" >&2
+    exit 1
+fi
+# MC_STOP_POLL_SECONDS / MC_IDLE_POLL_SECONDS are for tests. Idle is the
+# poll once the server is ready and nobody has asked it to stop.
+STOP_POLL_SECONDS="${MC_STOP_POLL_SECONDS:-0.2}"
+IDLE_POLL_SECONDS="${MC_IDLE_POLL_SECONDS:-1}"
+if [[ ! "$STOP_POLL_SECONDS" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "MC_STOP_POLL_SECONDS must be a non-negative number" >&2
+    exit 1
+fi
+if [[ ! "$IDLE_POLL_SECONDS" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "MC_IDLE_POLL_SECONDS must be a non-negative number" >&2
     exit 1
 fi
 
@@ -382,17 +396,37 @@ server_is_ready() {
     return 1
 }
 
-# Milliseconds since the epoch. GNU date; whole seconds if %N is unavailable.
-now_ms() {
-    local ms
-    ms=$(date +%s%3N 2>/dev/null || true)
-    # 13 digits is seconds plus milliseconds. Anything else is a fallback so a
-    # short or failed read cannot look like a huge jump.
-    if [[ ! "$ms" =~ ^[0-9]{13}$ ]]; then
-        ms=$(date +%s 2>/dev/null || printf '0')
-        ms="${ms}000"
+# Milliseconds since boot. Printed nowhere: a command substitution is a pipe,
+# and a closed read end makes bash's printf report "write error: Broken pipe".
+# With SIGPIPE ignored that is exit status 1; if the signal is delivered,
+# bash can leave the script before "|| true" runs. Callers must not turn a
+# failed read into the container's exit code. MONO_MS is empty on failure.
+mono_ms() {
+    local line up secs frac
+    MONO_MS=""
+    [[ -r /proc/uptime ]] || return 1
+    IFS= read -r line < /proc/uptime || return 1
+    up="${line%% *}"
+    secs="${up%%.*}"
+    if [[ "$up" == "$secs" ]]; then
+        frac="000"
+    else
+        frac="${up#*.}"
+        frac="${frac:0:3}"
+        while [[ ${#frac} -lt 3 ]]; do
+            frac="${frac}0"
+        done
     fi
-    printf '%s\n' "$ms" || true
+    [[ "$secs" =~ ^[0-9]+$ && "$frac" =~ ^[0-9]{3}$ ]] || return 1
+    MONO_MS=$((secs * 1000 + 10#$frac))
+}
+
+# Record MONO_MS at path. A failed write leaves the file unused; it must not
+# abort the script (set -e) or change the exit status Java already produced.
+write_stamp() {
+    local dest="$1"
+    mono_ms || return 1
+    printf '%s\n' "$MONO_MS" >"$dest" 2>/dev/null || return 1
 }
 
 # True once the server has logged that it is shutting down. A second "stop"
@@ -406,8 +440,9 @@ shutdown_logged() {
 # One "stop". mkdir is atomic across the trap and the watcher.
 send_stop_once() {
     if mkdir "$STOP_LOCK" 2>/dev/null; then
-        now_ms >"$STOP_LOCK/at" || true
+        write_stamp "$STOP_LOCK/at" || true
         # "stop" runs the normal server shutdown, which saves the world.
+        # A closed FIFO is EPIPE. || true keeps that off the exit status.
         printf 'stop\n' >"$FIFO" || true
         return 0
     fi
@@ -436,23 +471,21 @@ maybe_retry_stop() {
         return 0
     fi
     [[ -f "$STOP_LOCK/at" ]] || return 0
-    local sent_at now
-    sent_at=$(<"$STOP_LOCK/at")
-    now=$(now_ms || true)
+    local sent_at now delta
+    sent_at=$(<"$STOP_LOCK/at") || true
+    mono_ms || return 0
+    now=$MONO_MS
     if [[ ! "$sent_at" =~ ^[0-9]+$ || ! "$now" =~ ^[0-9]+$ ]]; then
         return 0
     fi
-    # A reading that is not 13 digits, or a jump of more than a minute, is a
-    # bad clock sample. Refresh it instead of sending a second "stop".
-    if [[ ! "$sent_at" =~ ^[0-9]{13}$ || ! "$now" =~ ^[0-9]{13}$ ]]; then
-        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
+    delta=$((now - sent_at))
+    # Negative, or more than a minute, is a bad sample (short read, or the
+    # boot clock moved). Refresh it instead of sending a second "stop".
+    if [[ "$delta" -lt 0 || "$delta" -gt 60000 ]]; then
+        printf '%s\n' "$now" >"$STOP_LOCK/at" 2>/dev/null || true
         return 0
     fi
-    if [[ $((now - sent_at)) -lt $((STOP_RETRY_SECONDS * 1000)) ]]; then
-        return 0
-    fi
-    if [[ $((now - sent_at)) -gt 60000 ]]; then
-        printf '%s\n' "$now" >"$STOP_LOCK/at" || true
+    if [[ "$delta" -lt $((STOP_RETRY_SECONDS * 1000)) ]]; then
         return 0
     fi
     if [[ -z "$JAVA_PID" ]] || ! kill -0 "$JAVA_PID" 2>/dev/null; then
@@ -486,9 +519,9 @@ watch_until_ready() {
         # itself once the server is ready. The short poll is for boot and
         # for the single retry.
         if [[ -f "$READY_FLAG" && ! -f "$STOP_FLAG" ]]; then
-            sleep 1
+            sleep "$IDLE_POLL_SECONDS"
         else
-            sleep 0.2
+            sleep "$STOP_POLL_SECONDS"
         fi
     done
 }

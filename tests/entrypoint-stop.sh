@@ -53,10 +53,14 @@ write_fake_java() {
 #!/usr/bin/env bash
 # Fake Paper. Ignores JVM args. Reads console commands from stdin.
 set -euo pipefail
+# The ready writer exits while this shell is blocked in read. Ignore
+# SIGCHLD so that exit cannot interrupt the read and hand the same line back.
+trap '' CHLD
 mkdir -p logs
 touch logs/java-started
 mode="${MC_FAKE_JAVA_MODE:-accept}"
 delay="${MC_FAKE_JAVA_READY_DELAY:-1}"
+shutdown_delay="${MC_FAKE_JAVA_SHUTDOWN_DELAY:-0}"
 log="logs/latest.log"
 stops="logs/stops"
 
@@ -84,8 +88,13 @@ while IFS= read -r line; do
         exit 3
     fi
     touch logs/accepted-stop
+    if [[ "$shutdown_delay" != "0" ]]; then
+        sleep "$shutdown_delay"
+    fi
     printf '%s\n' '[00:00:02] [Server thread/INFO]: Stopping the server' >>"$log"
     printf '%s\n' '[00:00:02] [Server thread/INFO]: Saving worlds' >>"$log"
+    wait "$ready_writer" 2>/dev/null || true
+    ready_writer=""
     # Stay up long enough for a second "stop" to arrive if one is sent.
     while IFS= read -r -t 4 extra; do
         if [[ "$extra" == "stop" ]]; then
@@ -134,12 +143,52 @@ printf '%s\n' '-Dmc.test=1'
 EOF
     chmod 755 "$home/jvm-opts.sh"
     write_fake_java "$home/bin/java"
+    if [[ -n "${MC_FAKE_DATE_JUMP_MS:-}" ]]; then
+        # A date(1) that steps forward. The stop retry must ignore it.
+        local real_date
+        real_date="$(PATH="/usr/bin:/bin" command -v date)"
+        cat >"$home/bin/date" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+real_date=${real_date}
+jump_ms=${MC_FAKE_DATE_JUMP_MS}
+marker="\${MC_FAKE_DATE_MARKER:?}"
+fmt="\${1:-}"
+real="\$("\$real_date" +%s%3N)"
+if [[ ! -f "\$marker" ]]; then
+    printf '%s\n' "\$real" >"\$marker"
+fi
+base="\$(<"\$marker")"
+count_file="\${marker}.count"
+count=0
+if [[ -f "\$count_file" ]]; then
+    count="\$(<"\$count_file")"
+fi
+count=\$((count + 1))
+printf '%s\n' "\$count" >"\$count_file"
+ms="\$base"
+if [[ "\$count" -gt 1 ]]; then
+    ms=\$((base + jump_ms))
+fi
+case "\$fmt" in
+    +%s%3N) printf '%s\n' "\$ms" ;;
+    +%s) printf '%s\n' "\$((ms / 1000))" ;;
+    *) exec "\$real_date" "\$@" ;;
+esac
+EOF
+        chmod 755 "$home/bin/date"
+        bash -n "$home/bin/date"
+    fi
 
     PATH="${home}/bin:${PATH}" \
         MC_ENTRY_HOME="$home" \
         MC_ENTRY_DATA_DIR="$data" \
         MC_FAKE_JAVA_MODE="$mode" \
-        MC_FAKE_JAVA_READY_DELAY=1 \
+        MC_FAKE_JAVA_READY_DELAY="${MC_FAKE_JAVA_READY_DELAY:-1}" \
+        MC_FAKE_JAVA_SHUTDOWN_DELAY="${MC_FAKE_JAVA_SHUTDOWN_DELAY:-0}" \
+        MC_STOP_POLL_SECONDS="${MC_STOP_POLL_SECONDS:-0.2}" \
+        MC_IDLE_POLL_SECONDS="${MC_IDLE_POLL_SECONDS:-1}" \
+        MC_FAKE_DATE_MARKER="${WORK}/date-base" \
         "$ENTRYPOINT" >"$WORK/stdout" 2>"$WORK/stderr" &
     EP_PID=$!
     (
@@ -192,6 +241,10 @@ EOF
         dump_case "$WORK" "$data"
         fail "${name}: entrypoint exited ${status}"
     fi
+    if grep -q 'Broken pipe' "$WORK/stderr"; then
+        dump_case "$WORK" "$data"
+        fail "${name}: status write hit EPIPE"
+    fi
     if [[ -f "$data/logs/stops" ]] && grep -q '^early$' "$data/logs/stops"; then
         dump_case "$WORK" "$data"
         fail "${name}: stop was written before Done"
@@ -227,4 +280,13 @@ EOF
 run_case "early-stop" accept early
 run_case "stop-after-ready" accept ready
 run_case "retry-ignored-stop" drop-first early
+# A wall clock that jumps 5s on the second read used to satisfy the retry
+# delay immediately and write a second "stop" while shutdown was still being
+# logged. The server then exited 3. Poll quickly and hold the shutdown line
+# so the watcher is awake inside that window.
+MC_FAKE_JAVA_SHUTDOWN_DELAY=0.6 \
+    MC_STOP_POLL_SECONDS=0.05 \
+    MC_IDLE_POLL_SECONDS=0.05 \
+    MC_FAKE_DATE_JUMP_MS=5000 \
+    run_case "clock-jump-one-stop" accept ready
 echo "Entrypoint stop tests passed"
