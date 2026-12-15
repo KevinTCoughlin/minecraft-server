@@ -14,9 +14,15 @@ The comparison is tracked in https://github.com/KevinTCoughlin/minecraft-server/
 COMPACT_OBJECT_HEADERS=true ./scripts/start.sh
 ```
 
-G1 already passes `-XX:+UnlockExperimentalVMOptions`. ZGC does not, so the opt-in adds that unlock only for ZGC, immediately before the compact-header flag. JDK 25 still treats the flag as experimental.
+On JDK 25 the flag is a product flag (JEP 519) and does not need `-XX:+UnlockExperimentalVMOptions`. G1 passes that unlock anyway for its own experimental flags. For ZGC the opt-in adds it immediately before the compact-header flag, which is harmless.
 
 `docker/docker-compose.yml` does not read `COMPACT_OBJECT_HEADERS`. Its `JVM_XX_OPTS` list leaves the flag out. The custom image (`docker/Dockerfile`) copies `scripts/jvm-opts.sh` and does not set `COMPACT_OBJECT_HEADERS`, so a normal image start leaves the flag off too. Setting the variable is an opt-in on the host or in that image, and it is not the default in either place.
+
+## Result so far
+
+On 2026-12-14 the flag was measured on a copy of the played world under load: three runs of each configuration, with 1,024 chunks force-loaded and a Chunky pregen. The live heap was 5.6–7.8% smaller. TPS, MSPT and GC pauses were the same within noise, and RSS was unchanged with the fixed 4G heap. The default stays off. The table is in [Experimental features](experimental-features.md#measured-result-2026-12-14-129) and the full write-up is on [#129](https://github.com/KevinTCoughlin/minecraft-server/issues/129).
+
+The harness below runs one idle soak per configuration. Use it to repeat the check on another world. On a small idle world it reports `INCONCLUSIVE`, because there is no load to make G1 collect.
 
 ## How to run it on the host
 

@@ -31,17 +31,20 @@
 # Every mode exits on the first OutOfMemoryError and writes a heap dump under
 # HEAP_DUMP_PATH, which must be a directory on a mounted volume in containers.
 #
-# -XX:+UseCompactObjectHeaders is an optional JDK 25 experiment. It stays off
-# in this script, the custom image (docker/Dockerfile does not set
-# COMPACT_OBJECT_HEADERS), and docker/docker-compose.yml (JVM_XX_OPTS omits
-# the flag) until a measurement on a copy of a real world shows a smaller
-# heap with pauses and TPS no worse.
+# -XX:+UseCompactObjectHeaders is optional and stays off in this script, the
+# custom image (docker/Dockerfile does not set COMPACT_OBJECT_HEADERS), and
+# docker/docker-compose.yml (JVM_XX_OPTS omits the flag). Measured on
+# 2026-12-14 on a copy of the played world under load (Paper 26.3, 4G heap,
+# 3 runs each, issue #129): live heap 5.6-7.8% smaller (569 -> 537 MB with
+# 1,024 chunks ticking); TPS, MSPT, and GC pauses the same within noise; RSS
+# unchanged, because -Xms = -Xmx with AlwaysPreTouch commits the whole heap
+# either way. The saving is headroom inside the heap, so the default stays off.
 # This script appends the flag only when COMPACT_OBJECT_HEADERS is true
-# (also: 1, yes, on). On JDK 25 it is still experimental, so the opt-in also
-# passes UnlockExperimentalVMOptions when the selected GC set does not already
-# (G1 already does; ZGC does not). It is not part of Aikar's flags. Leave the
-# default off. See docs/experimental-features.md and
-# docs/compact-object-headers.md.
+# (also: 1, yes, on). On JDK 25 it is a product flag (JEP 519) and does not
+# need UnlockExperimentalVMOptions. The opt-in still adds that unlock when the
+# selected GC set lacks it (G1 already passes it; ZGC does not), which is
+# harmless. It is not part of Aikar's flags. See docs/experimental-features.md
+# and docs/compact-object-headers.md.
 
 set -euo pipefail
 
