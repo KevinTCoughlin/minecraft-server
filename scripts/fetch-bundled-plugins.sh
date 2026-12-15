@@ -150,20 +150,29 @@ jar_count() {
 
 # True when the shadow jar relocated its libraries. The plain jar has the
 # same plugin.yml and is not what the server loads.
+# The listing is read whole. unzip | grep -q under pipefail exits 141: grep
+# closes the pipe after the first hit and unzip dies with SIGPIPE.
 jar_has_prefix() {
     local jar="$1"
     local prefix="$2"
+    local listing
     if command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys, zipfile
 z = zipfile.ZipFile(sys.argv[1])
 prefix = sys.argv[2]
 sys.exit(0 if any(name.startswith(prefix) for name in z.namelist()) else 1)' "$jar" "$prefix"
-    elif command -v unzip >/dev/null 2>&1; then
-        unzip -l "$jar" | grep -q "$prefix"
+        return
+    fi
+    if command -v unzip >/dev/null 2>&1; then
+        listing=$(unzip -Z1 "$jar" 2>/dev/null || unzip -l "$jar")
     else
         echo "python3 or unzip is required to inspect a jar" >&2
         exit 1
     fi
+    case "$listing" in
+        *"$prefix"*) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 checkout_commit() {

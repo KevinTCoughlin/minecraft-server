@@ -50,11 +50,14 @@ print(zipfile.ZipFile(sys.argv[1]).read("plugin.yml").decode())' "$jar"
 }
 
 # One top-level field from plugin.yml, with quotes and surrounding space removed.
+# Read the whole file first. A grep -q pipeline under pipefail dies with
+# SIGPIPE (141) once grep has the one line it needs.
 plugin_yml_field() {
     local jar="$1"
     local field="$2"
-    local line
-    line=$(plugin_yml_text "$jar" | grep -E "^${field}:" | head -n 1 || true)
+    local text line
+    text=$(plugin_yml_text "$jar")
+    line=$(printf '%s\n' "$text" | grep -E "^${field}:" | head -n 1 || true)
     line=${line#*:}
     # shellcheck disable=SC2001 # strip quotes and whitespace from one field
     printf '%s\n' "$line" | sed "s/[[:space:]'\"]//g"
