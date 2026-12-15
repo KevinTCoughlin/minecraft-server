@@ -77,9 +77,31 @@ For a before-and-after check of heap use, pauses, and TPS on a copy of a real wo
 
 ### Not enabled: compact object headers
 
-`-XX:+UseCompactObjectHeaders` is an optional JDK 25 experiment (Project Lilliput). It stays **off** in `scripts/jvm-opts.sh`, the custom image (`docker/Dockerfile`), and `docker/docker-compose.yml` until a measurement on a **copy** of a real world shows a smaller heap with pauses and TPS no worse.
+`-XX:+UseCompactObjectHeaders` is an optional JDK 25 feature (Project Lilliput, JEP 519). It stays **off** in `scripts/jvm-opts.sh`, the custom image (`docker/Dockerfile`), and `docker/docker-compose.yml`. It has been measured, and it is safe to opt in to, but on this server's settings it does not save any process memory.
 
-`scripts/jvm-opts.sh` does not pass the flag unless `COMPACT_OBJECT_HEADERS` is `true` (`1`, `yes`, and `on` do the same). The custom image does not set that variable, so a normal image start leaves the flag off. The Compose `JVM_XX_OPTS` block does not include the flag and does not read `COMPACT_OBJECT_HEADERS`. The flag is outside Aikar's set, and on a Minecraft heap it can change memory use and pause times. The G1 set already passes `-XX:+UnlockExperimentalVMOptions`, which this flag also requires. The ZGC set does not, so the opt-in adds that unlock only when the flag is requested.
+`scripts/jvm-opts.sh` does not pass the flag unless `COMPACT_OBJECT_HEADERS` is `true` (`1`, `yes`, and `on` do the same). The custom image does not set that variable, so a normal image start leaves the flag off. The Compose `JVM_XX_OPTS` block does not include the flag and does not read `COMPACT_OBJECT_HEADERS`. The flag is outside Aikar's set. On JDK 25 it is a product flag and does not need `-XX:+UnlockExperimentalVMOptions`. The G1 set passes that unlock anyway, for its own experimental flags. The ZGC set does not, and the opt-in still adds it there, which is harmless.
+
+#### Measured result (2026-12-14, [#129](https://github.com/KevinTCoughlin/minecraft-server/issues/129))
+
+The measurement used a copy of the played `world` from the 2026-11-02 backup. It ran on Paper 26.3 build 277 and Temurin 25.0.5.1 with the `jvm-opts.sh` G1 flags and `-Xms4G -Xmx4G`; the only difference between the two configurations was the flag. There were three runs of each, alternating. Each run idled for 60 s, force-loaded 1,024 chunks around spawn (about two or three players at a base), pregenerated 16,129 chunks with Chunky, then soaked for 300 s. Live heap is from a forced full GC (`jcmd GC.class_histogram`).
+
+| Metric (median of 3) | Flag off | Flag on | Change |
+| --- | --- | --- | --- |
+| Live heap, idle | 246 MB | 227 MB | −7.8% |
+| Live heap, 1,024 chunks ticking | 569 MB | 537 MB | −5.6% |
+| Process RSS | 4,637 MB | 4,643 MB | none |
+| GC pause p50 / p90 / p99 (pooled) | 39 / 53 / 61 ms | 40 / 52 / 69 ms | same within noise |
+| GC pauses during load and soak | 36 | 33 | slightly fewer |
+| MSPT during pregen | 3.6 ms | 3.6 ms | same |
+| MSPT 1 m at end of soak | 2.7 ms | 2.4 ms | same within noise |
+| TPS 1 m / 5 m | 20.0 / 20.0 | 20.0 / 20.0 | same |
+| Startup to `Done` | 5.0 s | 5.1 s | same within noise |
+
+- The live heap is clearly smaller with the flag on: the spread between runs was under 1 MB.
+- Pauses, MSPT and TPS showed no measurable regression. The p99 pause and the worst-pause ranges overlap between the two configurations.
+- RSS does not change. With `-Xms` equal to `-Xmx` and `-XX:+AlwaysPreTouch`, the JVM commits and touches the whole heap at start either way. The saving is room inside a 4G heap, and this world's live data under that load was about 570 MB of it.
+
+**Recommendation: leave it off by default.** Turning it on is an operator choice, and it is low-risk. It pays off only if the heap is lowered to use the saving, or if the world grows until live data comes near the heap size.
 
 Measure a **copy** of a real world before using the opt-in on a server anyone plays:
 
