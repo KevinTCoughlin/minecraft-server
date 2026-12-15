@@ -137,7 +137,8 @@ jar_is_listed() {
 
 # True when GLOB belongs to one of the disabled baked jars: the jar basename
 # matches the glob, or the glob is another filename of that same plugin
-# (RPEngine.jar and RPEngine-*.jar, RPEPaintball.jar and RPE-paintball-*.jar).
+# (RPEngine.jar, RPEngine-*.jar, rp-engine-*.jar, RPEPaintball.jar, and
+# RPE-paintball-*.jar).
 glob_matches_disabled_jar() {
     local glob="$1"
     shift

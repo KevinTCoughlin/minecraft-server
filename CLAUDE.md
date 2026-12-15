@@ -33,7 +33,7 @@ mc-server-manager stop     # stop server
 | Fart | 1.0.0 | `/fart` sound effect |
 | PaintballAutoJoin | 1.0.0 | On login, `/pb join` the arena and `/pb start` |
 | ArenaAnnouncer | 1.0.0 | Arena callouts with vanilla, Source, UT, and Quake sound packs |
-| RPEngine | 0.3.6 | Resource packs, items, and HUDs. Baked into the image from the GitHub release |
+| RPEngine | 0.3.8 | Resource packs, items, and HUDs. Built into the image from `KevinTCoughlin/rp-engine` `4b3c1ca` |
 | RPE Paintball | 0.5.2 | Paintball arenas. Baked into the image from `KevinTCoughlin/rpe-paintball` `5eb1d0d` |
 | DeathBan Pro | 1.0.0-beta | Death ban mechanic |
 

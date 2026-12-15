@@ -111,7 +111,7 @@ jobs:
           mkdir -p server/plugins
           find plugins -path '*/build/libs/*.jar' ! -name '*-slim.jar' -exec cp -f {} server/plugins/ \;
           count="$(find server/plugins -name '*.jar' | wc -l | tr -d ' ')"
-          # RPEngine and RPE Paintball are fetched by the Dockerfile from
+          # RPEngine and RPE Paintball are built by the Dockerfile from
           # docker/bundled-plugins.lock. This count is the first-party jars.
           test "$count" -eq 5
           find server/plugins -name '*.jar' -exec ls -lh {} \;

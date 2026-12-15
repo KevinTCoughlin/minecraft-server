@@ -1,22 +1,28 @@
 # Third-party plugins baked into the Paper image.
 #
-# RPEngine is the GitHub release asset. rpe-paintball 0.5.2 accepts RP Engine
-# 0.2.3 or newer (PaintballPlugin.MIN_ENGINE, compared number by number), so
-# 0.3.6 is new enough. The digest is the one GitHub publishes on the asset
-# (sha256:ce249e0b...), checked again when the jar is downloaded.
+# Both jars are Gradle shadow builds of pinned commits. A shadow jar is not
+# bit-reproducible, so the pin is the commit SHA, not a hash of the jar.
+#
+# RPEngine comes from KevinTCoughlin/rp-engine, a fork of
+# resourcepack-ai/rp-engine. The commit is main. It is later than 2d07dfc,
+# which stops DialogDatapack from deleting the dialog files it just wrote
+# (the datapack root is compared as an absolute path). The version string
+# in that commit is 0.3.8. The wrapper is Gradle 8.10.2 with a Java 21
+# toolchain, and Gradle 8.10.2 does not run on Java 25. The image builds
+# this jar on a JDK 21 stage and copies it to plugins as
+# RPEngine-<version>.jar.
 #
 # KevinTCoughlin/rpe-paintball has no GitHub release. The jar is built from
 # the pinned commit, which is main at the time of this pin: the Paper 26.3
 # marker-firing fix, the game event API ArenaAnnouncer hooks, and the
-# Gradle 9.9.4 wrapper. That wrapper runs on this repo's JDK 25. The version
+# Gradle 9.9.4 wrapper. That wrapper runs on this repo's JDK 25. Paintball
+# compiles against the RPEngine jar just built (ENGINE_JAR). The version
 # string in that commit is still 0.5.2, and the jar bytecode stays Java 21.
-# A stock 0.5.2 jar does not have those commits. Gradle's shadow jar is not
-# bit-reproducible, so the pin is the commit SHA, not a hash of the built jar.
+# Paintball's MIN_ENGINE is 0.2.3, so 0.3.8 is new enough. A stock 0.5.2 jar
+# does not have those commits.
 
-RPENGINE_VERSION=0.3.6
-RPENGINE_JAR=RPEngine-0.3.6.jar
-RPENGINE_URL=https://github.com/resourcepack-ai/rp-engine/releases/download/v0.3.6/RPEngine-0.3.6.jar
-RPENGINE_SHA256=ce249e0bf569dee7a6003598592e396dbb63df3241b360444fc657d930b4aa7c
+RPENGINE_REPO=https://github.com/KevinTCoughlin/rp-engine.git
+RPENGINE_COMMIT=4b3c1ca078c4ae069bb623b301024309767cba57
 
 RPE_PAINTBALL_VERSION=0.5.2
 RPE_PAINTBALL_REPO=https://github.com/KevinTCoughlin/rpe-paintball.git
@@ -25,5 +31,6 @@ RPE_PAINTBALL_COMMIT=5eb1d0d4df074230f5ab9e8a9ec0fe6a15d179ba
 # Jar globs removed from the data volume's plugins directory before the baked
 # jar is copied, so a hand-placed older copy is not loaded beside it. These
 # match files only. RPEngine's config directory and RPEPaintball's arenas.yml
-# are not jars and are not touched.
-REPLACE_GLOBS="RPEngine-*.jar RPEngine.jar RPE-paintball-*.jar RPEPaintball.jar RPEPaintball-*.jar"
+# are not jars and are not touched. rp-engine-*.jar is the Gradle archive
+# name, so a copy left under that name is removed too.
+REPLACE_GLOBS="RPEngine-*.jar RPEngine.jar rp-engine-*.jar RPE-paintball-*.jar RPEPaintball.jar RPEPaintball-*.jar"

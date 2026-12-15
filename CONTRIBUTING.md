@@ -125,7 +125,8 @@ tests/jvm-opts.sh
 # Compact object header harness (copy-only safety, parsers, stubbed run)
 tests/compact-headers.sh
 
-# Boot the pinned Paper build with the plugin jars, RPEngine, and RPE Paintball
+# Boot the pinned Paper build with the plugin jars, RPEngine, and RPE Paintball.
+# RPEngine's Gradle 8.10.2 needs JDK 21. On a JDK 25 machine, set JAVA21_HOME.
 ./gradlew build && tests/paper-plugin-boot.sh
 
 # Run tests for specific plugin

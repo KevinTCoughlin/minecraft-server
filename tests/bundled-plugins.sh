@@ -16,19 +16,20 @@ fail() {
 }
 
 lock_file="${LOCK}"
-rp_version=$(lock_get "$lock_file" RPENGINE_VERSION)
-rp_jar=$(lock_get "$lock_file" RPENGINE_JAR)
-rp_url=$(lock_get "$lock_file" RPENGINE_URL)
-rp_sha=$(lock_get "$lock_file" RPENGINE_SHA256)
+if grep -E '^(RPENGINE_VERSION|RPENGINE_URL|RPENGINE_SHA256|RPENGINE_JAR)=' "$lock_file"; then
+    fail "RPEngine release pin is still in the lock"
+fi
+rp_repo=$(lock_get "$lock_file" RPENGINE_REPO)
+rp_commit=$(lock_get "$lock_file" RPENGINE_COMMIT)
 pb_version=$(lock_get "$lock_file" RPE_PAINTBALL_VERSION)
 pb_repo=$(lock_get "$lock_file" RPE_PAINTBALL_REPO)
 pb_commit=$(lock_get "$lock_file" RPE_PAINTBALL_COMMIT)
 globs=$(lock_get "$lock_file" REPLACE_GLOBS)
 
-[[ "$rp_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "RPENGINE_VERSION"
-[[ "$rp_jar" == "RPEngine-${rp_version}.jar" ]] || fail "RPENGINE_JAR does not match the version"
-[[ "$rp_url" == "https://github.com/resourcepack-ai/rp-engine/releases/download/v${rp_version}/${rp_jar}" ]] || fail "RPENGINE_URL"
-[[ "$rp_sha" =~ ^[0-9a-f]{64}$ ]] || fail "RPENGINE_SHA256"
+# The fetch script names the jar from plugin.yml. 4b3c1ca builds 0.3.8.
+rp_jar="RPEngine-0.3.8.jar"
+[[ "$rp_repo" == "https://github.com/KevinTCoughlin/rp-engine.git" ]] || fail "RPENGINE_REPO"
+[[ "$rp_commit" =~ ^[0-9a-f]{40}$ ]] || fail "RPENGINE_COMMIT"
 [[ "$pb_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "RPE_PAINTBALL_VERSION"
 [[ "$pb_repo" == "https://github.com/KevinTCoughlin/rpe-paintball.git" ]] || fail "RPE_PAINTBALL_REPO"
 [[ "$pb_commit" =~ ^[0-9a-f]{40}$ ]] || fail "RPE_PAINTBALL_COMMIT"
@@ -79,13 +80,15 @@ exit 0
 EOF
 chmod 755 "$home/bin/java"
 
-printf 'new-engine\n' > "$home/plugins/RPEngine-${rp_version}.jar"
+printf 'new-engine\n' > "$home/plugins/${rp_jar}"
 printf 'new-paintball\n' > "$home/plugins/RPE-paintball-${pb_version}.jar"
 printf 'blackjack\n' > "$home/plugins/blackjack-plugin-1.0.0.jar"
 printf '%s\n' "$globs" | tr ' ' '\n' > "$home/plugins/.bundled-replace"
 
 printf 'old-engine\n' > "$data/plugins/RPEngine-0.2.3.jar"
-printf 'stale-same-name\n' > "$data/plugins/RPEngine-${rp_version}.jar"
+printf 'old-release\n' > "$data/plugins/RPEngine-0.3.6.jar"
+printf 'gradle-name\n' > "$data/plugins/rp-engine-0.3.8.jar"
+printf 'stale-same-name\n' > "$data/plugins/${rp_jar}"
 printf 'old-paintball\n' > "$data/plugins/RPE-paintball-0.5.1.jar"
 printf 'old-named\n' > "$data/plugins/RPEPaintball.jar"
 printf 'deathban\n' > "$data/plugins/DeathBanPro-1.2.3.jar"
@@ -127,10 +130,12 @@ if [[ "$status" -ne 0 ]]; then
     fail "entrypoint exited ${status}"
 fi
 
-[[ "$(cat "$data/plugins/RPEngine-${rp_version}.jar")" == "new-engine" ]] || fail "baked RPEngine jar was not copied"
+[[ "$(cat "$data/plugins/${rp_jar}")" == "new-engine" ]] || fail "baked RPEngine jar was not copied"
 [[ "$(cat "$data/plugins/RPE-paintball-${pb_version}.jar")" == "new-paintball" ]] || fail "baked paintball jar was not copied"
 [[ "$(cat "$data/plugins/blackjack-plugin-1.0.0.jar")" == "blackjack" ]] || fail "first-party jar was not copied"
 [[ ! -e "$data/plugins/RPEngine-0.2.3.jar" ]] || fail "old RPEngine jar was kept"
+[[ ! -e "$data/plugins/RPEngine-0.3.6.jar" ]] || fail "release RPEngine jar was kept"
+[[ ! -e "$data/plugins/rp-engine-0.3.8.jar" ]] || fail "Gradle-named RPEngine jar was kept"
 [[ ! -e "$data/plugins/RPE-paintball-0.5.1.jar" ]] || fail "old paintball jar was kept"
 [[ ! -e "$data/plugins/RPEPaintball.jar" ]] || fail "hand-named paintball jar was kept"
 [[ "$(cat "$data/plugins/DeathBanPro-1.2.3.jar")" == "deathban" ]] || fail "DeathBanPro jar changed"

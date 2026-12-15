@@ -34,3 +34,31 @@ lock_get() {
     fi
     printf '%s\n' "$val"
 }
+
+# plugin.yml from a jar. python3 or unzip must be installed.
+plugin_yml_text() {
+    local jar="$1"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import sys, zipfile
+print(zipfile.ZipFile(sys.argv[1]).read("plugin.yml").decode())' "$jar"
+    elif command -v unzip >/dev/null 2>&1; then
+        unzip -p "$jar" plugin.yml
+    else
+        echo "python3 or unzip is required to read plugin.yml" >&2
+        exit 1
+    fi
+}
+
+# One top-level field from plugin.yml, with quotes and surrounding space removed.
+# Read the whole file first. A grep -q pipeline under pipefail dies with
+# SIGPIPE (141) once grep has the one line it needs.
+plugin_yml_field() {
+    local jar="$1"
+    local field="$2"
+    local text line
+    text=$(plugin_yml_text "$jar")
+    line=$(printf '%s\n' "$text" | grep -E "^${field}:" | head -n 1 || true)
+    line=${line#*:}
+    # shellcheck disable=SC2001 # strip quotes and whitespace from one field
+    printf '%s\n' "$line" | sed "s/[[:space:]'\"]//g"
+}

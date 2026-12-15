@@ -13,11 +13,12 @@
 #     PAPER_SHA256=3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1 \
 #     tests/paper-plugin-boot.sh
 #
-# RPEngine 0.3.6 does not enable on that alpha build, so the 26.4 command
-# leaves the bundled jars out. With no BUNDLED_PLUGINS set, the 26.3 boot
-# includes them. DISABLED_PLUGINS is separate: it omits named jars from
-# this boot and requires that those plugins do not enable. CI leaves it
-# unset. BUNDLED_PLUGINS=0 still skips the RPEngine download when
+# The pinned RPEngine build still calls Server.spigot().getConfig() in
+# behindProxy, which threw NoSuchMethodError on that alpha build for 0.3.6,
+# so the 26.4 command leaves the bundled jars out. With no BUNDLED_PLUGINS
+# set, the 26.3 boot includes them. DISABLED_PLUGINS is separate: it omits
+# named jars from this boot and requires that those plugins do not enable.
+# CI leaves it unset. BUNDLED_PLUGINS=0 still skips the RPEngine build when
 # DISABLED_PLUGINS is also set; a name that is not in the boot is a warning.
 #
 # The server runs in a new, empty directory with a flat world, on a loopback
@@ -31,11 +32,14 @@
 #   PAPER_SHA256      SHA-256 the jar must have. Default: the one Fill publishes.
 #   EXPECTED_PLUGINS  Plugin names that must enable.
 #                     Default: "BlackjackPlugin ExamplePlugin FartPlugin PaintballAutoJoin ArenaAnnouncer".
-#   BUNDLED_PLUGINS   1 (default) also downloads RPEngine and builds RPE Paintball
-#                     from docker/bundled-plugins.lock, and requires both to
+#   BUNDLED_PLUGINS   1 (default) also builds RPEngine and RPE Paintball from
+#                     docker/bundled-plugins.lock, and requires both to
 #                     enable. ArenaAnnouncer must hook the paintball events,
 #                     and PaintballAutoJoin must log that both plugins are
-#                     installed. 0 skips that download and those checks.
+#                     installed. RPEngine's Gradle 8.10.2 needs JDK 21
+#                     (JAVA21_HOME when the current JVM is 25). Paintball
+#                     compiles against that jar. 0 skips that build and
+#                     those checks.
 #   DISABLED_PLUGINS  Comma or space separated plugin names or jar basenames
 #                     to leave out of this boot (case-insensitive). Each
 #                     excluded plugin must not enable. A name that is not
@@ -334,8 +338,25 @@ if grep -F -q "Error occurred while enabling " "$LOG_FILE"; then
 fi
 if [[ "$BUNDLED_PLUGINS" == "1" ]]; then
     lock_file="${BUNDLED_PLUGINS_LOCK:-$ROOT_DIR/docker/bundled-plugins.lock}"
-    rpengine_version=$(lock_get "$lock_file" RPENGINE_VERSION)
     paintball_version=$(lock_get "$lock_file" RPE_PAINTBALL_VERSION)
+    rpengine_jar=""
+    consider_bundled_jar() {
+        local base="${1##*/}"
+        case "$base" in
+            RPEngine-*.jar) rpengine_jar="$1" ;;
+        esac
+    }
+    for jar in "${JARS[@]}"; do
+        consider_bundled_jar "$jar"
+    done
+    if [[ ${#DISABLED_JARS[@]} -gt 0 ]]; then
+        for jar in "${DISABLED_JARS[@]}"; do
+            consider_bundled_jar "$jar"
+        done
+    fi
+    [[ -n "$rpengine_jar" ]] || fail "RPEngine jar was not built"
+    rpengine_version=$(plugin_yml_field "$rpengine_jar" version)
+    [[ "$rpengine_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "RPEngine plugin.yml version is ${rpengine_version}"
     require_bundled() {
         local name="$1"
         local version="$2"
