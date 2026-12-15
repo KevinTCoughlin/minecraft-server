@@ -1,9 +1,10 @@
 # Multi-stage PaperMC image. The base is pinned by digest so a moved tag
 # cannot change what CI and production build. The downloader and the runtime
-# use eclipse-temurin:25-jre-alpine. The bundled-plugin stage uses
-# eclipse-temurin:25-jdk (Ubuntu), the same JDK 25 CI uses. Foojay provisions
-# the Java 21 compile toolchain from a glibc JDK, which the Alpine image
-# cannot run.
+# use eclipse-temurin:25-jre-alpine. RPEngine is built on eclipse-temurin:21-jdk:
+# its Gradle 8.10.2 wrapper does not run on Java 25, and its compile toolchain
+# is Java 21. RPE Paintball is built on eclipse-temurin:25-jdk (Ubuntu), the
+# same JDK 25 CI uses. Foojay provisions Paintball's Java 21 compile toolchain
+# from a glibc JDK, which the Alpine image cannot run.
 
 # Stage 1: Download and prepare Paper
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS downloader
@@ -57,11 +58,10 @@ RUN set -e && \
     fi && \
     echo "Download complete: $(du -h /download/paper.jar | cut -f1)"
 
-# Stage 2: RPEngine release jar and RPE Paintball built from the pinned fork
-# commit. Pins live in docker/bundled-plugins.lock (URL + sha256, and the git
-# SHA). Gradle runs on this stage's JDK 25. This stage does not copy plugin
-# data directories.
-FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS bundled-plugins
+# Stage 2: RPEngine shadow jar from the pinned fork commit. Gradle 8.10.2
+# runs on this stage's JDK 21. The jar is RPEngine-<version>.jar. This stage
+# does not copy plugin data directories.
+FROM eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d AS rp-engine
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -79,10 +79,40 @@ COPY scripts/bundled-plugins-lib.sh /src/scripts/bundled-plugins-lib.sh
 COPY scripts/fetch-bundled-plugins.sh /src/scripts/fetch-bundled-plugins.sh
 
 RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh && \
-    GRADLE_USER_HOME=/tmp/gradle /src/scripts/fetch-bundled-plugins.sh --out /bundled && \
+    GRADLE_USER_HOME=/tmp/gradle /src/scripts/fetch-bundled-plugins.sh --out /bundled --only engine && \
     rm -rf /tmp/gradle
 
-# Stage 3: Runtime
+# Stage 3: RPE Paintball built from the pinned fork commit, compiled against
+# the RPEngine jar from the previous stage. Pins live in
+# docker/bundled-plugins.lock. Gradle 9.9.4 runs on this stage's JDK 25.
+# This stage does not copy plugin data directories.
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS bundled-plugins
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        bash \
+        ca-certificates \
+        curl \
+        findutils \
+        git \
+        unzip \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY docker/bundled-plugins.lock /src/docker/bundled-plugins.lock
+COPY scripts/bundled-plugins-lib.sh /src/scripts/bundled-plugins-lib.sh
+COPY scripts/fetch-bundled-plugins.sh /src/scripts/fetch-bundled-plugins.sh
+COPY --from=rp-engine /bundled/RPEngine-*.jar /engine/
+
+RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins-lib.sh && \
+    engine="$(find /engine -maxdepth 1 -type f -name 'RPEngine-*.jar' -print -quit)" && \
+    test -n "$engine" && test -f "$engine" && \
+    GRADLE_USER_HOME=/tmp/gradle ENGINE_JAR="$engine" \
+        /src/scripts/fetch-bundled-plugins.sh --out /bundled --only paintball && \
+    cp -f "$engine" /bundled/ && \
+    rm -rf /tmp/gradle
+
+# Stage 4: Runtime
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
 
 LABEL org.opencontainers.image.authors="KevinTCoughlin"

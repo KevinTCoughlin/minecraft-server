@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Download the pinned RPEngine release and build RPE Paintball from the pinned
-# fork commit. Writes jars and .bundled-replace into --out.
+# Build RPEngine and RPE Paintball from the pinned fork commits. Writes jars
+# and .bundled-replace into --out.
 #
 #   scripts/fetch-bundled-plugins.sh --out build/bundled-plugins
+#   scripts/fetch-bundled-plugins.sh --out /bundled --only engine
+#   ENGINE_JAR=/engine/RPEngine-0.3.8.jar \
+#     scripts/fetch-bundled-plugins.sh --out /bundled --only paintball
 #
-# The lock is docker/bundled-plugins.lock. RPEngine is checked against the
-# sha256 in that file. RPE Paintball is compiled from RPE_PAINTBALL_COMMIT.
-# The script is what the image build and tests/paper-plugin-boot.sh both run.
+# The lock is docker/bundled-plugins.lock. RPEngine's Gradle 8.10.2 runs on
+# JDK 21 (JAVA21_HOME when the current JVM is newer). The shadow jar is
+# copied as RPEngine-<version>.jar. RPE Paintball's Gradle 9.9.4 runs on the
+# current JDK and compiles against that jar. The script is what the image
+# build and tests/paper-plugin-boot.sh both run.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,10 +20,10 @@ source "${ROOT_DIR}/scripts/bundled-plugins-lib.sh"
 
 LOCK_FILE="${BUNDLED_PLUGINS_LOCK:-${ROOT_DIR}/docker/bundled-plugins.lock}"
 OUT=""
-USER_AGENT="${BUNDLED_PLUGINS_USER_AGENT:-minecraft-server-bundled-plugins/1.0 (https://github.com/KevinTCoughlin/minecraft-server)}"
+ONLY="all"
 
 usage() {
-    sed -n '2,8p' "$0"
+    sed -n '2,12p' "$0"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -26,6 +31,11 @@ while [[ $# -gt 0 ]]; do
         --out)
             [[ $# -ge 2 ]] || { echo "--out needs a directory" >&2; exit 2; }
             OUT="$2"
+            shift 2
+            ;;
+        --only)
+            [[ $# -ge 2 ]] || { echo "--only needs engine, paintball, or all" >&2; exit 2; }
+            ONLY="$2"
             shift 2
             ;;
         -h|--help)
@@ -43,10 +53,15 @@ if [[ -z "$OUT" ]]; then
     echo "Pass --out DIR" >&2
     exit 2
 fi
+case "$ONLY" in
+    all|engine|paintball) ;;
+    *)
+        echo "--only must be engine, paintball, or all" >&2
+        exit 2
+        ;;
+esac
 
-for tool in curl git; do
-    command -v "$tool" >/dev/null 2>&1 || { echo "${tool} is required" >&2; exit 1; }
-done
+command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
 
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -59,46 +74,179 @@ sha256_of() {
     fi
 }
 
-plugin_yml() {
+java_major() {
+    local bin="$1"
+    local line major
+    line=$("$bin" -version 2>&1 | head -n 1 || true)
+    major=$(printf '%s\n' "$line" | sed -E 's/.*version "([0-9]+).*/\1/')
+    if [[ ! "$major" =~ ^[0-9]+$ ]]; then
+        echo "Could not read a Java version from: ${line}" >&2
+        exit 1
+    fi
+    printf '%s\n' "$major"
+}
+
+java_home_of() {
+    local bin="$1"
+    local resolved
+    if command -v realpath >/dev/null 2>&1; then
+        resolved=$(realpath "$bin")
+    else
+        resolved=$(readlink -f "$bin")
+    fi
+    dirname "$(dirname "$resolved")"
+}
+
+# Gradle 8.10.2 runs on Java 21 through 23. The engine's compile toolchain
+# is Java 21, so the launcher JDK has to be one of those.
+engine_java_home() {
+    local home bin major
+    if [[ -n "${JAVA21_HOME:-}" && -x "${JAVA21_HOME}/bin/java" ]]; then
+        printf '%s\n' "$JAVA21_HOME"
+        return
+    fi
+    if [[ -n "${JAVA_HOME_21_X64:-}" && -x "${JAVA_HOME_21_X64}/bin/java" ]]; then
+        printf '%s\n' "$JAVA_HOME_21_X64"
+        return
+    fi
+    if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+        home="$JAVA_HOME"
+        bin="${JAVA_HOME}/bin/java"
+    elif command -v java >/dev/null 2>&1; then
+        bin=$(command -v java)
+        home=$(java_home_of "$bin")
+    else
+        echo "java is required to build RPEngine" >&2
+        exit 1
+    fi
+    major=$(java_major "$bin")
+    if [[ "$major" -ge 21 && "$major" -le 23 ]]; then
+        printf '%s\n' "$home"
+        return
+    fi
+    echo "RPEngine's Gradle 8.10.2 does not run on Java ${major}. Set JAVA21_HOME to a JDK 21." >&2
+    exit 1
+}
+
+current_java_home() {
+    local bin
+    if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+        printf '%s\n' "$JAVA_HOME"
+        return
+    fi
+    if command -v java >/dev/null 2>&1; then
+        bin=$(command -v java)
+        java_home_of "$bin"
+        return
+    fi
+    echo "java is required to build RPE Paintball" >&2
+    exit 1
+}
+
+jar_count() {
+    local pattern="$1"
+    find "$OUT" -maxdepth 1 -type f -name "$pattern" | wc -l | tr -d ' '
+}
+
+# True when the shadow jar relocated its libraries. The plain jar has the
+# same plugin.yml and is not what the server loads.
+jar_has_prefix() {
     local jar="$1"
+    local prefix="$2"
     if command -v python3 >/dev/null 2>&1; then
         python3 -c 'import sys, zipfile
-print(zipfile.ZipFile(sys.argv[1]).read("plugin.yml").decode())' "$jar"
+z = zipfile.ZipFile(sys.argv[1])
+prefix = sys.argv[2]
+sys.exit(0 if any(name.startswith(prefix) for name in z.namelist()) else 1)' "$jar" "$prefix"
     elif command -v unzip >/dev/null 2>&1; then
-        unzip -p "$jar" plugin.yml
+        unzip -l "$jar" | grep -q "$prefix"
     else
-        echo "python3 or unzip is required to read plugin.yml" >&2
+        echo "python3 or unzip is required to inspect a jar" >&2
         exit 1
     fi
 }
 
-yml_field() {
-    local jar="$1"
-    local field="$2"
-    local line
-    line=$(plugin_yml "$jar" | grep -E "^${field}:" | head -n 1 || true)
-    line=${line#*:}
-    # shellcheck disable=SC2001 # strip quotes and whitespace from one field
-    printf '%s\n' "$line" | sed "s/[[:space:]'\"]//g"
+checkout_commit() {
+    local repo="$1"
+    local commit="$2"
+    local work="$3"
+    echo "Fetching ${repo} ${commit}"
+    git init -q "$work"
+    git -C "$work" remote add origin "$repo"
+    git -C "$work" -c advice.detachedHead=false fetch --depth 1 origin "$commit"
+    git -C "$work" checkout --detach FETCH_HEAD
+    local head_sha
+    head_sha=$(git -C "$work" rev-parse HEAD)
+    if [[ "$head_sha" != "$commit" ]]; then
+        echo "Checkout is ${head_sha}, expected ${commit}" >&2
+        exit 1
+    fi
+    chmod +x "${work}/gradlew"
 }
 
-RPENGINE_VERSION=$(lock_get "$LOCK_FILE" RPENGINE_VERSION)
-RPENGINE_JAR=$(lock_get "$LOCK_FILE" RPENGINE_JAR)
-RPENGINE_URL=$(lock_get "$LOCK_FILE" RPENGINE_URL)
-RPENGINE_SHA256=$(lock_get "$LOCK_FILE" RPENGINE_SHA256)
+# Maven Central answers 429 when several jobs resolve the same artifacts.
+# The wait grows by a minute. A compile error still fails immediately.
+gradle_shadow() {
+    local work="$1"
+    local java_home="$2"
+    local label="$3"
+    echo "Building ${label} with Java $("${java_home}/bin/java" -version 2>&1 | head -n 1)"
+    (
+        export JAVA_HOME="$java_home"
+        export PATH="${JAVA_HOME}/bin:${PATH}"
+        cd "$work"
+        log=$(mktemp)
+        status=0
+        for attempt in 1 2 3 4 5; do
+            status=0
+            ./gradlew --no-daemon shadowJar >"$log" 2>&1 || status=$?
+            cat "$log"
+            if [[ "$status" -eq 0 ]]; then
+                rm -f "$log"
+                exit 0
+            fi
+            if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
+                rm -f "$log"
+                exit "$status"
+            fi
+            echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry." >&2
+            sleep $((attempt * 60))
+        done
+        rm -f "$log"
+        exit "$status"
+    )
+}
+
+# One shadow jar under build/libs. Prints its path.
+find_one_jar() {
+    local libs="$1"
+    local pattern="$2"
+    local label="$3"
+    local built=()
+    local jar
+    while IFS= read -r jar; do
+        built+=("$jar")
+    done < <(find "$libs" -maxdepth 1 -type f -name "$pattern" ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
+    if [[ ${#built[@]} -ne 1 ]]; then
+        echo "Expected one ${label} jar, found ${#built[@]}" >&2
+        exit 1
+    fi
+    printf '%s\n' "${built[0]}"
+}
+
+RPENGINE_REPO=$(lock_get "$LOCK_FILE" RPENGINE_REPO)
+RPENGINE_COMMIT=$(lock_get "$LOCK_FILE" RPENGINE_COMMIT)
 RPE_PAINTBALL_VERSION=$(lock_get "$LOCK_FILE" RPE_PAINTBALL_VERSION)
 RPE_PAINTBALL_REPO=$(lock_get "$LOCK_FILE" RPE_PAINTBALL_REPO)
 RPE_PAINTBALL_COMMIT=$(lock_get "$LOCK_FILE" RPE_PAINTBALL_COMMIT)
 REPLACE_GLOBS=$(lock_get "$LOCK_FILE" REPLACE_GLOBS)
 
-[[ "$RPENGINE_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "RPENGINE_VERSION is not a version: ${RPENGINE_VERSION}" >&2; exit 1; }
-[[ "$RPENGINE_JAR" =~ ^[A-Za-z0-9._-]+\.jar$ ]] || { echo "RPENGINE_JAR is not a jar name: ${RPENGINE_JAR}" >&2; exit 1; }
-[[ "$RPENGINE_URL" == https://* ]] || { echo "RPENGINE_URL must be https" >&2; exit 1; }
-[[ "$RPENGINE_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "RPENGINE_SHA256 is not 64 hex characters" >&2; exit 1; }
-[[ "$(basename "$RPENGINE_URL")" == "$RPENGINE_JAR" ]] || {
-    echo "RPENGINE_URL does not end in ${RPENGINE_JAR}" >&2
+if grep -E '^(RPENGINE_VERSION|RPENGINE_URL|RPENGINE_SHA256|RPENGINE_JAR)=' "$LOCK_FILE" >/dev/null; then
+    echo "RPEngine is built from RPENGINE_REPO and RPENGINE_COMMIT. Remove the release pin." >&2
     exit 1
-}
+fi
+[[ "$RPENGINE_REPO" == https://*.git ]] || { echo "RPENGINE_REPO must be an https git URL" >&2; exit 1; }
+[[ "$RPENGINE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "RPENGINE_COMMIT is not a 40 character SHA" >&2; exit 1; }
 [[ "$RPE_PAINTBALL_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || {
     echo "RPE_PAINTBALL_VERSION is not a version: ${RPE_PAINTBALL_VERSION}" >&2
     exit 1
@@ -110,13 +258,19 @@ REPLACE_GLOBS=$(lock_get "$LOCK_FILE" REPLACE_GLOBS)
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 lock_id=$(sha256_of "$LOCK_FILE")
-if [[ -f "${OUT}/.stamp" && "$(cat "${OUT}/.stamp")" == "$lock_id" && -s "${OUT}/${RPENGINE_JAR}" && -f "${OUT}/.bundled-replace" ]]; then
-    paintball_count=$(find "$OUT" -maxdepth 1 -type f -name 'RPE-paintball-*.jar' | wc -l | tr -d ' ')
-    cached_sha=$(sha256_of "${OUT}/${RPENGINE_JAR}")
-    if [[ "$paintball_count" == "1" && "$cached_sha" == "$RPENGINE_SHA256" ]]; then
-        echo "Bundled plugins already match ${LOCK_FILE}"
-        exit 0
-    fi
+engines=$(jar_count 'RPEngine-*.jar')
+paintball_jars=$(jar_count 'RPE-paintball-*.jar')
+cache_ok=0
+if [[ -f "${OUT}/.stamp" && "$(cat "${OUT}/.stamp")" == "$lock_id" && -f "${OUT}/.bundled-replace" ]]; then
+    case "$ONLY" in
+        engine) [[ "$engines" == "1" ]] && cache_ok=1 ;;
+        paintball) [[ "$paintball_jars" == "1" ]] && cache_ok=1 ;;
+        all) [[ "$engines" == "1" && "$paintball_jars" == "1" ]] && cache_ok=1 ;;
+    esac
+fi
+if [[ "$cache_ok" -eq 1 ]]; then
+    echo "Bundled plugins already match ${LOCK_FILE}"
+    exit 0
 fi
 
 printf '%s\n' "$REPLACE_GLOBS" | tr ' ' '\n' | while IFS= read -r glob; do
@@ -129,102 +283,117 @@ done
 
 find "$OUT" -maxdepth 1 -type f \( -name '*.jar' -o -name '*.part' \) -delete
 
-part="${OUT}/${RPENGINE_JAR}.part"
-echo "Downloading ${RPENGINE_URL}"
-curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
-    -A "$USER_AGENT" \
-    -o "$part" \
-    "$RPENGINE_URL"
-got=$(sha256_of "$part")
-if [[ "$got" != "$RPENGINE_SHA256" ]]; then
-    rm -f "$part"
-    echo "${RPENGINE_URL} has SHA-256 ${got}, expected ${RPENGINE_SHA256}" >&2
-    exit 1
-fi
-if [[ "$(yml_field "$part" name)" != "RPEngine" || "$(yml_field "$part" version)" != "$RPENGINE_VERSION" ]]; then
-    rm -f "$part"
-    echo "${RPENGINE_JAR} is not RPEngine ${RPENGINE_VERSION}" >&2
-    exit 1
-fi
-mv -f "$part" "${OUT}/${RPENGINE_JAR}"
-chmod 644 "${OUT}/${RPENGINE_JAR}"
-echo "RPEngine ${RPENGINE_VERSION} sha256 ${got}"
-
-work=$(mktemp -d "${TMPDIR:-/tmp}/rpe-paintball.XXXXXX")
-cleanup_work() {
-    rm -rf "$work"
-}
-trap cleanup_work EXIT
-
-echo "Fetching ${RPE_PAINTBALL_REPO} ${RPE_PAINTBALL_COMMIT}"
-git init -q "$work"
-git -C "$work" remote add origin "$RPE_PAINTBALL_REPO"
-git -C "$work" -c advice.detachedHead=false fetch --depth 1 origin "$RPE_PAINTBALL_COMMIT"
-git -C "$work" checkout --detach FETCH_HEAD
-head_sha=$(git -C "$work" rev-parse HEAD)
-if [[ "$head_sha" != "$RPE_PAINTBALL_COMMIT" ]]; then
-    echo "Checkout is ${head_sha}, expected ${RPE_PAINTBALL_COMMIT}" >&2
-    exit 1
-fi
-chmod +x "${work}/gradlew"
-
-# The fork's Gradle 9.9.4 runs on the JDK already installed. CI and the image
-# stage both provide this repo's JDK 25. The script does not download a JDK.
-# The paintball compile toolchain stays Java 21; Foojay provisions that.
-if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
-    java_bin="${JAVA_HOME}/bin/java"
-elif command -v java >/dev/null 2>&1; then
-    java_bin=$(command -v java)
-else
-    echo "java is required to build RPE Paintball" >&2
-    exit 1
-fi
-echo "Building RPE Paintball with Java $("$java_bin" -version 2>&1 | head -n 1)"
 if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
     GRADLE_USER_HOME="${ROOT_DIR}/build/bundled-gradle"
     export GRADLE_USER_HOME
 fi
 mkdir -p "$GRADLE_USER_HOME"
-# Maven Central answers 429 when several jobs resolve the same artifacts.
-# The wait grows by a minute. A compile error still fails immediately.
-(
-    cd "$work"
-    log=$(mktemp)
-    status=0
-    for attempt in 1 2 3 4 5; do
-        status=0
-        ./gradlew --no-daemon shadowJar >"$log" 2>&1 || status=$?
-        cat "$log"
-        if [[ "$status" -eq 0 ]]; then
-            rm -f "$log"
-            exit 0
-        fi
-        if [[ "$attempt" -eq 5 ]] || ! grep -q '429' "$log"; then
-            rm -f "$log"
-            exit "$status"
-        fi
-        echo "Maven Central returned 429 (attempt ${attempt}). Waiting before retry." >&2
-        sleep $((attempt * 60))
-    done
-    rm -f "$log"
-    exit "$status"
-)
 
-built=()
-while IFS= read -r jar; do
-    built+=("$jar")
-done < <(find "${work}/build/libs" -maxdepth 1 -type f -name 'RPE-paintball-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
-if [[ ${#built[@]} -ne 1 ]]; then
-    echo "Expected one RPE-paintball jar, found ${#built[@]}" >&2
-    exit 1
+cleanups=()
+cleanup_work() {
+    local dir
+    if [[ ${#cleanups[@]} -eq 0 ]]; then
+        return 0
+    fi
+    for dir in "${cleanups[@]}"; do
+        rm -rf "$dir"
+    done
+}
+trap cleanup_work EXIT
+
+# mktemp runs in this shell. A command substitution would drop the directory
+# from cleanups, and the checkout would outlive the script.
+alloc_work() {
+    local dir
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/bundled-plugin.XXXXXX")
+    cleanups+=("$dir")
+    WORK_DIR="$dir"
+}
+
+# The Gradle archive is rp-engine-<version>.jar. The plain jar is the same
+# name when both tasks run, so keep the one that contains the relocated
+# libraries.
+pick_engine_jar() {
+    local libs="$1"
+    local jar
+    local candidates=()
+    local shadows=()
+    while IFS= read -r jar; do
+        candidates+=("$jar")
+        if jar_has_prefix "$jar" "ai/resourcepack/engine/libs/"; then
+            shadows+=("$jar")
+        fi
+    done < <(find "$libs" -maxdepth 1 -type f \
+        \( -name 'rp-engine-*.jar' -o -name 'RPEngine-*.jar' \) \
+        ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
+    if [[ ${#shadows[@]} -ne 1 ]]; then
+        echo "Expected one RPEngine shadow jar, found ${#shadows[@]} (jars ${#candidates[@]})" >&2
+        exit 1
+    fi
+    printf '%s\n' "${shadows[0]}"
+}
+
+build_engine() {
+    local java_home built version dest
+    java_home=$(engine_java_home)
+    alloc_work
+    checkout_commit "$RPENGINE_REPO" "$RPENGINE_COMMIT" "$WORK_DIR"
+    gradle_shadow "$WORK_DIR" "$java_home" "RPEngine"
+    built=$(pick_engine_jar "${WORK_DIR}/build/libs")
+    if [[ "$(plugin_yml_field "$built" name)" != "RPEngine" ]]; then
+        echo "Built jar is not RPEngine" >&2
+        exit 1
+    fi
+    version=$(plugin_yml_field "$built" version)
+    if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+        echo "RPEngine plugin.yml version is not a version: ${version}" >&2
+        exit 1
+    fi
+    dest="${OUT}/RPEngine-${version}.jar"
+    cp -f "$built" "$dest"
+    chmod 644 "$dest"
+    BUILT_ENGINE_JAR="$dest"
+    echo "RPEngine ${version} from ${RPENGINE_COMMIT} ($(basename "$dest"))"
+}
+
+build_paintball() {
+    local engine_jar="$1"
+    local java_home built
+    if [[ ! -f "$engine_jar" ]]; then
+        echo "ENGINE_JAR is not a file: ${engine_jar}" >&2
+        exit 1
+    fi
+    java_home=$(current_java_home)
+    alloc_work
+    checkout_commit "$RPE_PAINTBALL_REPO" "$RPE_PAINTBALL_COMMIT" "$WORK_DIR"
+    echo "Compiling RPE Paintball against ${engine_jar}"
+    ENGINE_JAR="$engine_jar" gradle_shadow "$WORK_DIR" "$java_home" "RPE Paintball"
+    built=$(find_one_jar "${WORK_DIR}/build/libs" 'RPE-paintball-*.jar' 'RPE-paintball')
+    if [[ "$(plugin_yml_field "$built" name)" != "RPEPaintball" || "$(plugin_yml_field "$built" version)" != "$RPE_PAINTBALL_VERSION" ]]; then
+        echo "Built jar is not RPEPaintball ${RPE_PAINTBALL_VERSION}" >&2
+        exit 1
+    fi
+    cp -f "$built" "${OUT}/$(basename "$built")"
+    chmod 644 "${OUT}/$(basename "$built")"
+    echo "RPE Paintball ${RPE_PAINTBALL_VERSION} from ${RPE_PAINTBALL_COMMIT} ($(basename "$built"))"
+}
+
+BUILT_ENGINE_JAR=""
+engine_jar=""
+if [[ "$ONLY" == "all" || "$ONLY" == "engine" ]]; then
+    build_engine
+    engine_jar="$BUILT_ENGINE_JAR"
 fi
-if [[ "$(yml_field "${built[0]}" name)" != "RPEPaintball" || "$(yml_field "${built[0]}" version)" != "$RPE_PAINTBALL_VERSION" ]]; then
-    echo "Built jar is not RPEPaintball ${RPE_PAINTBALL_VERSION}" >&2
-    exit 1
+if [[ "$ONLY" == "all" || "$ONLY" == "paintball" ]]; then
+    if [[ -z "$engine_jar" ]]; then
+        engine_jar="${ENGINE_JAR:-}"
+    fi
+    if [[ -z "$engine_jar" ]]; then
+        echo "Set ENGINE_JAR to the built RPEngine jar so RPE Paintball compiles against it." >&2
+        exit 1
+    fi
+    build_paintball "$engine_jar"
 fi
-cp -f "${built[0]}" "${OUT}/$(basename "${built[0]}")"
-chmod 644 "${OUT}/$(basename "${built[0]}")"
-echo "RPE Paintball ${RPE_PAINTBALL_VERSION} from ${RPE_PAINTBALL_COMMIT} ($(basename "${built[0]}"))"
 
 {
     printf '%s\n' "$REPLACE_GLOBS" | tr ' ' '\n'

@@ -12,7 +12,7 @@
 # When unzip can read plugin.yml, the Bukkit name: field is accepted too.
 #
 # BUNDLED_PLUGINS is not read here. The Paper boot test uses BUNDLED_PLUGINS=0
-# to skip downloading RPEngine and RPE Paintball. The container entrypoint
+# to skip building RPEngine and RPE Paintball. The container entrypoint
 # copies every baked jar unless this list names it.
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

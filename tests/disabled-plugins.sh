@@ -3,7 +3,7 @@
 # and does not follow a symlink at that path. A jar the image does not bundle
 # stays. An unknown name is a warning and the entrypoint still exits 0.
 # BUNDLED_PLUGINS=0 does not change the entrypoint: that switch only tells
-# tests/paper-plugin-boot.sh to skip the RPEngine download.
+# tests/paper-plugin-boot.sh to skip building RPEngine and RPE Paintball.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,6 +43,9 @@ assert_match paintball-autojoin paintball-autojoin-plugin-1.0.0.jar
 assert_match PaintballAutoJoin paintball-autojoin-plugin-1.0.0.jar
 assert_match RPEngine RPEngine-0.3.6.jar
 assert_match rpengine-0.3.6.jar RPEngine-0.3.6.jar
+assert_match RPEngine RPEngine-0.3.8.jar
+assert_match RPEngine rp-engine-0.3.8.jar
+assert_match rp-engine-0.3.8.jar rp-engine-0.3.8.jar
 assert_match RPE-paintball RPE-paintball-0.5.2.jar
 assert_match RPEPaintball RPE-paintball-0.5.2.jar
 assert_match rpe-paintball-0.5.2 RPE-paintball-0.5.2.jar
@@ -158,11 +161,13 @@ mkdir -p "$data/plugins/RPEngine" "$data/plugins/.disabled"
 printf 'new-blackjack\n' > "$home/plugins/blackjack-plugin-1.0.0.jar"
 printf 'new-fart\n' > "$home/plugins/fart-plugin-1.0.0.jar"
 printf 'new-example\n' > "$home/plugins/example-plugin-1.0.0.jar"
-printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.6.jar"
-printf '%s\n' 'RPEngine-*.jar' > "$home/plugins/.bundled-replace"
+printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.8.jar"
+printf '%s\n' 'RPEngine-*.jar' 'rp-engine-*.jar' > "$home/plugins/.bundled-replace"
 printf 'old-blackjack\n' > "$data/plugins/blackjack-plugin-1.0.0.jar"
 printf 'old-engine\n' > "$data/plugins/RPEngine-0.2.3.jar"
-printf 'old-current-engine\n' > "$data/plugins/RPEngine-0.3.6.jar"
+printf 'old-release\n' > "$data/plugins/RPEngine-0.3.6.jar"
+printf 'gradle-name\n' > "$data/plugins/rp-engine-0.3.8.jar"
+printf 'old-current-engine\n' > "$data/plugins/RPEngine-0.3.8.jar"
 printf 'deathban\n' > "$data/plugins/DeathBanPro-1.2.3.jar"
 printf 'keep-config\n' > "$data/plugins/RPEngine/config.yml"
 printf 'aside-sentinel\n' > "${work}/aside-sentinel"
@@ -196,8 +201,10 @@ fi
     || fail "moving fart followed a symlink in plugins/.disabled/"
 [[ ! -L "$data/plugins/.disabled/fart-plugin-1.0.0.jar" ]] || fail "disabled fart jar is still a symlink"
 [[ "$(cat "$data/plugins/example-plugin-1.0.0.jar")" == "new-example" ]] || fail "enabled example jar was not copied"
-[[ "$(cat "$data/plugins/RPEngine-0.3.6.jar")" == "new-engine" ]] || fail "enabled RPEngine jar was not copied"
+[[ "$(cat "$data/plugins/RPEngine-0.3.8.jar")" == "new-engine" ]] || fail "enabled RPEngine jar was not copied"
 [[ ! -e "$data/plugins/RPEngine-0.2.3.jar" ]] || fail "old RPEngine jar was kept beside the baked jar"
+[[ ! -e "$data/plugins/RPEngine-0.3.6.jar" ]] || fail "release RPEngine jar was kept beside the baked jar"
+[[ ! -e "$data/plugins/rp-engine-0.3.8.jar" ]] || fail "Gradle-named RPEngine jar was kept beside the baked jar"
 [[ "$(cat "$data/plugins/DeathBanPro-1.2.3.jar")" == "deathban" ]] || fail "user-placed jar was changed"
 [[ "$(cat "$data/plugins/RPEngine/config.yml")" == "keep-config" ]] || fail "plugin config directory was changed"
 [[ ! -e "$data/plugins/.bundled-replace" ]] || fail "replace manifest was copied onto the volume"
@@ -264,15 +271,15 @@ data="${work}/data"
 make_runtime "$home"
 mkdir -p "$data/plugins"
 printf 'new-blackjack\n' > "$home/plugins/blackjack-plugin-1.0.0.jar"
-printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.6.jar"
+printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.8.jar"
 run_ep "$home" "$data" "$work" "" "0"
 [[ "$(cat "$data/plugins/blackjack-plugin-1.0.0.jar")" == "new-blackjack" ]] \
     || fail "BUNDLED_PLUGINS=0 skipped a baked jar"
-[[ "$(cat "$data/plugins/RPEngine-0.3.6.jar")" == "new-engine" ]] \
+[[ "$(cat "$data/plugins/RPEngine-0.3.8.jar")" == "new-engine" ]] \
     || fail "BUNDLED_PLUGINS=0 skipped RPEngine"
 run_ep "$home" "$data" "$work" "RPEngine" "0"
-[[ ! -e "$data/plugins/RPEngine-0.3.6.jar" ]] || fail "DISABLED_PLUGINS did not skip RPEngine when BUNDLED_PLUGINS=0"
-[[ "$(cat "$data/plugins/.disabled/RPEngine-0.3.6.jar")" == "new-engine" ]] \
+[[ ! -e "$data/plugins/RPEngine-0.3.8.jar" ]] || fail "DISABLED_PLUGINS did not skip RPEngine when BUNDLED_PLUGINS=0"
+[[ "$(cat "$data/plugins/.disabled/RPEngine-0.3.8.jar")" == "new-engine" ]] \
     || fail "RPEngine was not moved aside when both variables were set"
 [[ "$(cat "$data/plugins/blackjack-plugin-1.0.0.jar")" == "new-blackjack" ]] \
     || fail "BUNDLED_PLUGINS=0 plus DISABLED_PLUGINS changed an unnamed jar"
@@ -286,16 +293,22 @@ home="${work}/opt"
 data="${work}/data"
 make_runtime "$home"
 mkdir -p "$data/plugins"
-printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.6.jar"
-printf '%s\n' 'RPEngine-*.jar' 'RPEngine.jar' > "$home/plugins/.bundled-replace"
+printf 'new-engine\n' > "$home/plugins/RPEngine-0.3.8.jar"
+printf '%s\n' 'RPEngine-*.jar' 'RPEngine.jar' 'rp-engine-*.jar' > "$home/plugins/.bundled-replace"
 printf 'old-engine\n' > "$data/plugins/RPEngine-0.2.3.jar"
 printf 'hand-named\n' > "$data/plugins/RPEngine.jar"
-printf 'old-current\n' > "$data/plugins/RPEngine-0.3.6.jar"
+printf 'old-release\n' > "$data/plugins/RPEngine-0.3.6.jar"
+printf 'gradle-name\n' > "$data/plugins/rp-engine-0.3.8.jar"
+printf 'old-current\n' > "$data/plugins/RPEngine-0.3.8.jar"
 run_ep "$home" "$data" "$work" "rpengine" ""
-[[ ! -e "$data/plugins/RPEngine-0.3.6.jar" ]] || fail "current RPEngine jar stayed in plugins/"
+[[ ! -e "$data/plugins/RPEngine-0.3.8.jar" ]] || fail "current RPEngine jar stayed in plugins/"
+[[ ! -e "$data/plugins/RPEngine-0.3.6.jar" ]] || fail "release RPEngine jar stayed in plugins/"
+[[ ! -e "$data/plugins/rp-engine-0.3.8.jar" ]] || fail "Gradle-named RPEngine jar stayed in plugins/"
 [[ ! -e "$data/plugins/RPEngine-0.2.3.jar" ]] || fail "old RPEngine jar stayed in plugins/"
 [[ ! -e "$data/plugins/RPEngine.jar" ]] || fail "RPEngine.jar stayed in plugins/"
-[[ "$(cat "$data/plugins/.disabled/RPEngine-0.3.6.jar")" == "old-current" ]] || fail "current RPEngine was not the aside copy"
+[[ "$(cat "$data/plugins/.disabled/RPEngine-0.3.8.jar")" == "old-current" ]] || fail "current RPEngine was not the aside copy"
+[[ "$(cat "$data/plugins/.disabled/RPEngine-0.3.6.jar")" == "old-release" ]] || fail "release RPEngine jar was deleted instead of moved aside"
+[[ "$(cat "$data/plugins/.disabled/rp-engine-0.3.8.jar")" == "gradle-name" ]] || fail "Gradle-named RPEngine jar was deleted instead of moved aside"
 [[ "$(cat "$data/plugins/.disabled/RPEngine-0.2.3.jar")" == "old-engine" ]] || fail "old RPEngine jar was deleted instead of moved aside"
 [[ "$(cat "$data/plugins/.disabled/RPEngine.jar")" == "hand-named" ]] || fail "RPEngine.jar was not moved with the disabled plugin"
 echo "ok disabled plugin moves older bundled jars aside"

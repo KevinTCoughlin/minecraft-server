@@ -46,7 +46,7 @@ docker run -d \
   minecraft-server:latest
 ```
 
-Build the first-party plugins into the image first if you want them baked in: `./gradlew deployToServer` copies the jars to `server/plugins/`, and the image copies those into `/data/plugins` on startup. RPEngine and RPE Paintball are fetched during the image build from [`bundled-plugins.lock`](bundled-plugins.lock). The entrypoint copies jars only. A config or arena file already on the data volume is not replaced.
+Build the first-party plugins into the image first if you want them baked in: `./gradlew deployToServer` copies the jars to `server/plugins/`, and the image copies those into `/data/plugins` on startup. RPEngine and RPE Paintball are built during the image build from [`bundled-plugins.lock`](bundled-plugins.lock). The entrypoint copies jars only. A config or arena file already on the data volume is not replaced.
 
 Leave a baked plugin off with `DISABLED_PLUGINS` (comma or space separated, case-insensitive). Add `-e DISABLED_PLUGINS="blackjack,example"` to the `docker run` above. A value can be a plugin name or a jar basename: `blackjack`, `BlackjackPlugin`, `blackjack-plugin-1.0.0.jar`, `RPEngine`, `RPE-paintball`, `ArenaAnnouncer`, `paintball-autojoin`. The entrypoint skips that jar and moves a previously copied copy to `/data/plugins/.disabled/`. A symlink at the jar name, including one pointed at `/dev/null`, is removed and not followed. Jars the image does not bundle stay where they are. A name that matches nothing is logged and startup continues. `just run` forwards `DISABLED_PLUGINS` when it is set. `BUNDLED_PLUGINS=0` is the Paper 26.4 boot check (`tests/paper-plugin-boot.sh`); the image still copies every baked jar unless this list names it.
 
@@ -82,7 +82,7 @@ Edit `docker-compose.yml` to customize:
 The custom Dockerfile:
 
 1. **Downloads Paper** - Fetches the pinned Paper 26.3 build from Paper's Fill v3 API
-2. **Bundles RPEngine and RPE Paintball** - Downloads the pinned RPEngine release (URL and SHA-256 in `bundled-plugins.lock`) and builds RPE Paintball from the pinned fork commit. The runtime image receives the jars only, not plugin data directories.
+2. **Bundles RPEngine and RPE Paintball** - Builds both from the pinned fork commits in `bundled-plugins.lock`. RPEngine's Gradle 8.10.2 shadow jar is built on a JDK 21 stage and copied in as `RPEngine-<version>.jar`. RPE Paintball is built on the JDK 25 stage and compiles against that jar. The runtime image receives the jars only, not plugin data directories.
 3. **Multi-stage build** - Smaller final image
 4. **Security hardened** - Non-root user, read-only root, dropped capabilities, digest-pinned base image
 5. **Eclipse Temurin** - Uses Eclipse Foundation's OpenJDK

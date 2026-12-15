@@ -116,7 +116,7 @@ minecraft-server/
 ├── deploy/                    # Rootless Podman Quadlet, user timers, world swap
 ├── scripts/                   # Management scripts
 ├── docker/                    # Docker configuration
-│   └── bundled-plugins.lock  # Pinned RPEngine release and RPE Paintball commit
+│   └── bundled-plugins.lock  # Pinned RPEngine and RPE Paintball commits
 ├── docs/                      # Documentation
 ├── build.gradle.kts          # Root Gradle config
 └── settings.gradle.kts       # Multi-project setup
@@ -259,7 +259,7 @@ A fun plugin that adds a `/fart` command:
 See [plugins/fart-plugin/README.md](plugins/fart-plugin/README.md) for details.
 
 #### RPEngine and RPE Paintball
-The image downloads [RPEngine 0.3.6](https://github.com/resourcepack-ai/rp-engine/releases/tag/v0.3.6) and checks its SHA-256, and builds [RPE Paintball](https://github.com/KevinTCoughlin/rpe-paintball) from commit `5eb1d0d`. That commit is paintball 0.5.2 plus the Paper 26.3 firing fix and the game event API, and its Gradle wrapper runs on JDK 25. Pins are in [`docker/bundled-plugins.lock`](docker/bundled-plugins.lock). On startup the entrypoint copies those jars into the data volume's `plugins/` directory and removes an older jar of the same plugin. Config files and arena files already on the volume are left in place. `DISABLED_PLUGINS` skips named baked jars and moves a previously copied copy to `plugins/.disabled/`. See [Environment Variables](#environment-variables).
+The image builds [RPEngine](https://github.com/KevinTCoughlin/rp-engine) from commit `4b3c1ca` (version 0.3.8) and [RPE Paintball](https://github.com/KevinTCoughlin/rpe-paintball) from commit `5eb1d0d`. `4b3c1ca` is main of Kevin's fork of resourcepack-ai/rp-engine, one commit after `2d07dfc`, which stops DialogDatapack from deleting the dialog files it just wrote. RPEngine's Gradle 8.10.2 wrapper and Java 21 toolchain run on a JDK 21 image stage, because Gradle 8.10 does not run on Java 25. Paintball is 0.5.2 plus the Paper 26.3 firing fix and the game event API, its Gradle 9.9.4 wrapper runs on JDK 25, and it compiles against the RPEngine jar just built. Pins are in [`docker/bundled-plugins.lock`](docker/bundled-plugins.lock). On startup the entrypoint copies those jars into the data volume's `plugins/` directory as `RPEngine-<version>.jar` and `RPE-paintball-<version>.jar`, and removes an older jar of the same plugin. Config files and arena files already on the volume are left in place. `DISABLED_PLUGINS` skips named baked jars and moves a previously copied copy to `plugins/.disabled/`. See [Environment Variables](#environment-variables).
 
 #### PaintballAutoJoin
 On login, waits for Geyser and RP Engine, runs `/pb join <arena>` as the player, then `/pb start <arena>` when auto-start is on. `/pb leave` and `/mv tp` are not overridden. RPE Paintball and Multiverse-Core are soft dependencies. The enable log names RPEngine and RPE Paintball when they are already installed.
