@@ -92,6 +92,12 @@ Execution failed for task ':plugins:fart-plugin:compileKotlin'.
 EOF
 )"
 
+assert_fatal "single failed test plus 429" "$(cat <<'EOF'
+Received status code 429 from server
+1 test completed, 1 failed
+EOF
+)"
+
 assert_fatal "tests" "$(cat <<'EOF'
 There were failing tests. See the report at: build/reports/tests/test
 EOF

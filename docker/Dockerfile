@@ -115,7 +115,7 @@ RUN chmod 755 /src/scripts/fetch-bundled-plugins.sh /src/scripts/bundled-plugins
     rm -rf /tmp/gradle
 
 # Stage 4: Runtime
-FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
 
 LABEL org.opencontainers.image.authors="KevinTCoughlin"
 LABEL org.opencontainers.image.source="https://github.com/KevinTCoughlin/minecraft-server"
