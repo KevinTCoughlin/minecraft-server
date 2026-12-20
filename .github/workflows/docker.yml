@@ -137,8 +137,6 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
-          # The pinned base does not change when Alpine publishes security fixes.
-          no-cache-filter: runtime
           push: false
           load: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -148,6 +146,7 @@ jobs:
           build-args: |
             MC_VERSION=26.3
             PAPER_BUILD=277
+            ALPINE_PACKAGE_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Smoke test server boot
         run: tests/docker-smoke.sh "${{ fromJSON(steps.meta.outputs.json).tags[0] }}"
@@ -217,7 +216,6 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
-          no-cache-filter: runtime
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -226,6 +224,7 @@ jobs:
           build-args: |
             MC_VERSION=26.3
             PAPER_BUILD=277
+            ALPINE_PACKAGE_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Generate SBOM
         if: github.event_name != 'pull_request'
