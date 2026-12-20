@@ -130,7 +130,9 @@ RUN addgroup -g 1000 -S minecraft && \
 # Runtime utilities. curl and jq are only needed to download Paper.
 # `apk upgrade` pulls Alpine security fixes the Temurin base image has not
 # picked up yet (e.g. libexpat 2.10.0-r0 for CVE-2026-113351/117610/118370).
-# The GitHub Actions cache keeps this layer until the instruction changes.
+# CI sets a per-attempt cache key to reload Alpine's package indexes while
+# leaving the earlier build stages cached.
+ARG ALPINE_PACKAGE_REFRESH=local
 # CVE-2026-124709 is openssl 3.5.9-r1 (QUIC stream state is never freed);
 # 3.5.9-r2 fixes it. busybox-extras provides nc for the healthcheck. tini
 # forwards SIGTERM to the entrypoint, which turns it into the console "stop".
