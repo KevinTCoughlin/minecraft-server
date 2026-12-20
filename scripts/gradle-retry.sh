@@ -17,7 +17,7 @@ gradle_failure_is_transient() {
     # downloaded. That is transient. A compiler diagnostic or a failed test
     # is not, even when the same log also mentions a 429.
     if grep -E -q \
-        'Compilation failed|Compilation error\. See log|Kotlin compilation error|^e: file://|There were failing tests|[0-9]+ tests completed, [0-9]+ failed' \
+        'Compilation failed|Compilation error\. See log|Kotlin compilation error|^e: file://|There were failing tests|[0-9]+ tests? completed, [1-9][0-9]* failed' \
         "$log"; then
         return 1
     fi
