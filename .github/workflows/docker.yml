@@ -137,6 +137,8 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
+          # The pinned base does not change when Alpine publishes security fixes.
+          no-cache-filter: runtime
           push: false
           load: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -215,6 +217,7 @@ jobs:
         with:
           context: .
           file: ./docker/Dockerfile
+          no-cache-filter: runtime
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
