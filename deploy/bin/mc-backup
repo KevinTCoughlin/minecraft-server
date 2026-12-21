@@ -3,7 +3,11 @@
 # Back up the minecraft-dev data dir (worlds, plugins and their data, configs,
 # whitelist/ops) to ~/backups/minecraft/<prefix>-<timestamp>.tar.zst.
 # While the server runs: save-off, save-all flush, archive, save-on.
-# Keeps the newest ${MC_BACKUP_KEEP:-7} archives per prefix. An archive that does
+# Keeps the newest ${MC_BACKUP_KEEP:-7} archives per prefix. After that, every
+# run also keeps the newest ${MC_BACKUP_PRE_KEEP:-3} pre-*.tar.zst archives
+# overall (newest mtime first), so one-off tags and bursts of pre-update /
+# pre-plugin snapshots cannot pile up. MC_BACKUP_PRE_KEEP=0 skips that cap.
+# daily-* and other non-pre-* names are not part of it. An archive that does
 # not read back or has no level.dat is deleted and the run fails.
 #
 #   mc-backup                 daily archive (prefix "daily")
@@ -26,6 +30,9 @@ done
 # 0, a negative or a word would prune every archive, the new one included.
 KEEP="${MC_BACKUP_KEEP:-7}"
 [[ "${KEEP}" =~ ^[1-9][0-9]*$ ]] || { echo "MC_BACKUP_KEEP must be a whole number of at least 1" >&2; exit 2; }
+# 0 skips the global pre-* cap. A negative or a word is refused with KEEP.
+PRE_KEEP="${MC_BACKUP_PRE_KEEP:-3}"
+[[ "${PRE_KEEP}" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "MC_BACKUP_PRE_KEEP must be a whole number of at least 0" >&2; exit 2; }
 ((lock)) && mc_lock
 
 mkdir -p "${MC_BACKUP_DIR}"
@@ -103,3 +110,25 @@ for f in "${old[@]}"; do
     rm -f -- "${f}"
     log "pruned ${f}"
 done
+
+# Global cap across every pre-* archive this host writes, including
+# pre-plugin-* from mc-plugin-update. One-off tags (pre-swap, pre-audit, …)
+# are never run again, so their per-prefix loop never runs again. This pass
+# runs on every successful invocation, including the daily timer. 0 skips it.
+# daily-* and any other non-pre-* name is left alone.
+if ((PRE_KEEP > 0)); then
+    pre=()
+    for f in "${MC_BACKUP_DIR}/pre-"*.tar.zst; do
+        if [[ "${f##*/}" =~ ^pre-([a-z0-9]+-)*[0-9]{8}-[0-9]{6}\.tar\.zst$ ]]; then
+            pre+=("${f}")
+        fi
+    done
+    if ((${#pre[@]})); then
+        # shellcheck disable=SC2012 # the names are ours: no spaces or newlines
+        mapfile -t old_pre < <(ls -1t -- "${pre[@]}" | tail -n +$((PRE_KEEP + 1)))
+        for f in "${old_pre[@]}"; do
+            rm -f -- "${f}"
+            log "pruned ${f}"
+        done
+    fi
+fi
