@@ -86,11 +86,12 @@ in_window() {
 # 0 = idle (humans=0); 1 = busy or unknown.
 mc_idle() {
     local out n
-    if ! out=$("${MC_BIN}/mc-players" 2>/dev/null); then
+    if ! out=$("${MC_BIN}/mc-players" 2>/dev/null) \
+        || [[ ! "$out" =~ ^humans=(0|[1-9][0-9]*)$ ]]; then
         log "player count unknown (${out:-no answer}); treating as busy"
         return 1
     fi
-    n=${out#humans=}
+    n="${BASH_REMATCH[1]}"
     if (( n > 0 )); then
         log "${n} player(s) online; not touching the server"
         return 1

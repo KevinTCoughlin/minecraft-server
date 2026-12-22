@@ -91,12 +91,13 @@ if mark_if_completed "${NETHER}" "${STATE_DIR}/nether-done"; then
 fi
 
 # Unknown player count is treated as busy, same as the other mc-* jobs.
-if ! out=$("${MC_BIN}/mc-players" 2>/dev/null); then
-    log "player count unknown; pausing Chunky"
+if ! out=$("${MC_BIN}/mc-players" 2>/dev/null) \
+    || [[ ! "$out" =~ ^humans=(0|[1-9][0-9]*)$ ]]; then
+    log "player count unknown (${out:-no answer}); pausing Chunky"
     rcon chunky pause >/dev/null 2>&1 || true
     exit 0
 fi
-n=${out#humans=}
+n="${BASH_REMATCH[1]}"
 
 maintenance=0
 if [[ -e "${MC_LOCK}" ]]; then
