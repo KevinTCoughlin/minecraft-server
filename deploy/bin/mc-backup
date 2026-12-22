@@ -21,7 +21,11 @@ prefix=daily
 lock=1
 while (($#)); do
     case "$1" in
-        --tag) prefix="$2"; shift 2 ;;
+        --tag)
+            (($# >= 2)) || { echo "usage: mc-backup [--tag NAME] [--no-lock]" >&2; exit 2; }
+            prefix="$2"
+            shift 2
+            ;;
         --no-lock) lock=0; shift ;;
         *) echo "usage: mc-backup [--tag NAME] [--no-lock]" >&2; exit 2 ;;
     esac
@@ -42,8 +46,13 @@ out="${MC_BACKUP_DIR}/${prefix}-${ts}.tar.zst"
 
 extra_excludes=()
 # MC_BACKUP_EXCLUDES is a space-separated list of tar path tokens (see dad.env.example).
-# shellcheck disable=SC2086
-for e in ${MC_BACKUP_EXCLUDES:-}; do extra_excludes+=(--exclude="${e}"); done
+# Split without pathname expansion so globs are forwarded literally to tar.
+if [[ -n "${MC_BACKUP_EXCLUDES:-}" ]]; then
+    read -r -a exclude_tokens <<< "${MC_BACKUP_EXCLUDES}"
+    for e in "${exclude_tokens[@]+"${exclude_tokens[@]}"}"; do
+        extra_excludes+=(--exclude="${e}")
+    done
+fi
 
 saved_off=0
 save_on() {
