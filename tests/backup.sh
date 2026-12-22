@@ -158,7 +158,7 @@ check() {
         } | sed '/^$/d' | sort
     )"
     if ((pre_keep_n > 0)); then
-        local pre_re='^pre-([a-z0-9]+-)*[0-9]{8}-[0-9]{6}\.tar\.zst$'
+        local pre_re='^pre-([a-z0-9-]*-)?[0-9]{8}-[0-9]{6}\.tar\.zst$'
         local -a drop_pre=()
         # Newest mtime first. Test archives set mtime from the same epoch as
         # the UTC stamp in the name; the archive this run wrote is newest.
@@ -273,6 +273,7 @@ check "daily untouched by pre cap" daily 7 0 1 0 3
 # Mixed pre-* tags are capped to the newest MC_BACKUP_PRE_KEEP total even
 # when mc-backup runs with the default daily prefix.
 new_case mixed-pre
+add_file "${CASE}/backups/pre-world--swap-20250101-000000.tar.zst" 1735689600
 add_file "${CASE}/backups/daily-20250101-000000.tar.zst" 1735689600
 add_file "${CASE}/backups/pre-update-20250102-000000.tar.zst" 1735776000
 add_file "${CASE}/backups/pre-plugin-20250103-000000.tar.zst" 1735862400
