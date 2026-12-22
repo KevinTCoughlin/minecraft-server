@@ -65,7 +65,8 @@ log "newest release: ${tag} (prerelease=$(jq -r .pre <<<"${rel}")) asset ${jar}"
 
 sums_url=$(jq -r '.sums.browser_download_url // ""' <<<"${rel}")
 if [[ -n "${sums_url}" ]]; then
-    from_sums=$(gh "${sums_url}" | awk -v f="${jar}" '$2 == f || $2 == "*"f { print $1 }' | head -1)
+    sums_body=$(gh "${sums_url}")
+    from_sums=$(awk -v f="${jar}" '{ sub(/\r$/, "") } !found && ($2 == f || $2 == "*"f) { print $1; found=1 }' <<<"${sums_body}")
     if [[ -n "${from_sums}" ]]; then
         [[ -z "${want}" || "${want}" == "${from_sums}" ]] || { log "error: checksums asset and GitHub digest disagree"; exit 1; }
         want=${from_sums}
@@ -82,7 +83,7 @@ for g in "${OLD_GLOB[@]}"; do
     done
 done
 shopt -u nullglob
-for f in "${installed[@]}"; do installed_sha=$(sha256sum "$f" | cut -d' ' -f1); log "installed: $(basename "$f") sha256 ${installed_sha}"; done
+for f in ${installed[@]+"${installed[@]}"}; do installed_sha=$(sha256sum "$f" | cut -d' ' -f1); log "installed: $(basename "$f") sha256 ${installed_sha}"; done
 ((${#installed[@]})) || log "installed: none"
 
 if [[ -n "${want}" && "${want}" == "${installed_sha}" && ${#installed[@]} -eq 1 ]]; then
@@ -118,23 +119,25 @@ mkdir -p "${MC_BACKUP_DIR}"
 tar -C "${MC_DATA}" --zstd -cf "${MC_BACKUP_DIR}/pre-plugin-${ts}.tar.zst" plugins
 chmod 600 "${MC_BACKUP_DIR}/pre-plugin-${ts}.tar.zst"
 # shellcheck disable=SC2012 # newest pre-plugin archives by mtime; names are timestamped
-ls -1t "${MC_BACKUP_DIR}"/pre-plugin-*.tar.zst | tail -n +8 | xargs -r rm -f --
+while IFS= read -r old_backup; do
+    [[ -n "${old_backup}" ]] && rm -f -- "${old_backup}"
+done < <(ls -1t -- "${MC_BACKUP_DIR}"/pre-plugin-*.tar.zst | tail -n +8)
 log "plugins dir backed up to ${MC_BACKUP_DIR}/pre-plugin-${ts}.tar.zst"
 
 stash="${STATE_DIR}/stash/${ts}"
 mkdir -p "${stash}"
-for f in "${installed[@]}"; do mv -f "$f" "${stash}/"; done
+for f in ${installed[@]+"${installed[@]}"}; do mv -f "$f" "${stash}/"; done
 install -m 0644 "${dl}" "${PLUGINS}/${jar}"
 log "placed ${jar}; restarting"
 
 plugin_ok() {
     local logf="${MC_DATA}/logs/latest.log"
-    grep -Fq "Enabling ${NAME} v${version}" "${logf}" \
+    grep -Fq -- "Enabling ${NAME} v${version}" "${logf}" \
         && ! grep -qE "Error occurred while enabling ${NAME}|Could not load '.*${NAME}|Disabling ${NAME}" "${logf}"
 }
 
 if mc_restart_healthy && plugin_ok; then
-    log "$(grep -m1 "Enabling ${NAME} v${version}" "${MC_DATA}/logs/latest.log")"
+    log "$(grep -Fm1 -- "Enabling ${NAME} v${version}" "${MC_DATA}/logs/latest.log")"
     printf '%s %s %s\n' "$(date -Is)" "${tag}" "${got}" >> "${STATE_DIR}/history"
     log "${NAME} ${version} installed and enabled"
     exit 0

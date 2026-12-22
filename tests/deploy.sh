@@ -53,6 +53,7 @@ fi
 "${ROOT_DIR}/tests/server-update-tags.sh"
 "${ROOT_DIR}/tests/server-update-rollback.sh"
 "${ROOT_DIR}/tests/server-update-checks.sh"
+"${ROOT_DIR}/tests/plugin-update.sh"
 
 lib="${ROOT_DIR}/ops/offsite/bin/mc-lib.sh"
 [[ -L "$lib" ]] || fail "ops/offsite/bin/mc-lib.sh should be a symlink to the deploy library"
