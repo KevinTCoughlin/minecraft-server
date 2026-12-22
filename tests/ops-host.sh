@@ -288,6 +288,18 @@ printf '\nPort 2222\n' >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
 if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
     fail "an SSH port change was accepted"
 fi
+for bad_line in \
+    "permitrootlogin no" \
+    "PasswordAuthentication=yes" \
+    "port 2222" \
+    "Port=2222"
+do
+    cp -a "${ROOT_DIR}/ops/hardening/." "$bad_dir/"
+    printf '\n%s\n' "$bad_line" >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
+    if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
+        fail "sshd guard accepted: ${bad_line}"
+    fi
+done
 
 grep -q 'OFFSITE_DAILY_KEEP:-7' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"
 grep -q 'OFFSITE_WEEKLY_KEEP:-4' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"

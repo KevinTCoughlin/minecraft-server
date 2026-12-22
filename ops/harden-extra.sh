@@ -256,10 +256,10 @@ render_sshd() {
 # Same directives ops/bootstrap-host.sh refuses. AllowUsers is not one of them.
 reject_login_or_port() {
     local file="$1"
-    if grep -E -q '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication|PermitEmptyPasswords)[[:space:]]' "$file"; then
+    if grep -E -i -q '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication|PermitEmptyPasswords)([[:space:]]+|=)' "$file"; then
         die "refusing to install ${SSHD_DEST}: it changes SSH login methods"
     fi
-    if grep -E -q '^[[:space:]]*Port[[:space:]]' "$file"; then
+    if grep -E -i -q '^[[:space:]]*Port([[:space:]]+|=)' "$file"; then
         die "refusing to install ${SSHD_DEST}: it changes the SSH port"
     fi
 }
