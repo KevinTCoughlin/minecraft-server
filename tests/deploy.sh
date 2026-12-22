@@ -47,6 +47,7 @@ fi
 
 "${ROOT_DIR}/tests/image-prune.sh"
 "${ROOT_DIR}/tests/backup.sh"
+"${ROOT_DIR}/tests/restore-test.sh"
 "${ROOT_DIR}/tests/idle-player-count.sh"
 "${ROOT_DIR}/tests/server-update-tags.sh"
 "${ROOT_DIR}/tests/server-update-rollback.sh"
