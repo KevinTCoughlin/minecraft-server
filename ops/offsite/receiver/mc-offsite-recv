@@ -130,7 +130,8 @@ verify)
     zstd -tq "${f}" || die "zstd integrity failed"
     size=$(stat -c %s "${f}")
     if (( $(free_bytes) - 4 * size < MIN_FREE_GB * GB )); then
-        tar --zstd -tf "${f}" | grep -q '/level\.dat$' || die "no level.dat in listing"
+        listing=$(tar --zstd -tf "${f}") || die "listing failed"
+        grep -q '/level\.dat$' <<<"${listing}" || die "no level.dat in listing"
         echo "OK ${target} (listing only: not enough free space for a scratch extract)"
         exit 0
     fi
