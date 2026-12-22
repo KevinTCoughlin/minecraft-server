@@ -308,6 +308,48 @@ assert_err "too little headroom"
 assert_err "over 90%"
 rm -f "$OPTS_ERR_FILE"
 
+# Leading-zero sizes and percentages must parse as decimal, not octal, and
+# fractional percentages above 90% must still trigger the >90% warning.
+capture \
+    env HEAP_DUMP_PATH=/dumps MEMORY=08G MEMORY_MODE=fixed "$OPTS"
+assert_contains "$OPTS_OUT" "-Xms8G"
+assert_contains "$OPTS_OUT" "-Xmx8G"
+assert_no_err "value too great for base"
+rm -f "$OPTS_ERR_FILE"
+
+capture \
+    env HEAP_DUMP_PATH=/dumps MEMORY=010G MEMORY_MODE=fixed "$OPTS"
+assert_contains "$OPTS_OUT" "-Xms10G"
+assert_contains "$OPTS_OUT" "-Xmx10G"
+rm -f "$OPTS_ERR_FILE"
+
+capture \
+    env HEAP_DUMP_PATH=/dumps MEMORY=095% \
+        MC_CGROUP_LIMIT=21474836480 \
+        "$OPTS"
+assert_contains "$OPTS_OUT" "-XX:MaxRAMPercentage=095"
+assert_no_err "value too great for base"
+assert_err "too little headroom"
+assert_err "over 90%"
+rm -f "$OPTS_ERR_FILE"
+
+capture \
+    env HEAP_DUMP_PATH=/dumps MEMORY=90.5% \
+        MC_CGROUP_LIMIT=21474836480 \
+        "$OPTS"
+assert_contains "$OPTS_OUT" "-XX:MaxRAMPercentage=90.5"
+assert_err "too little headroom"
+assert_err "over 90%"
+rm -f "$OPTS_ERR_FILE"
+
+capture \
+    env HEAP_DUMP_PATH=/dumps MEMORY=90.0% \
+        MC_CGROUP_LIMIT=21474836480 \
+        "$OPTS"
+assert_contains "$OPTS_OUT" "-XX:MaxRAMPercentage=90.0"
+assert_no_err "over 90%"
+rm -f "$OPTS_ERR_FILE"
+
 capture \
     env HEAP_DUMP_PATH=/dumps MEMORY=512M MC_CGROUP_LIMIT=max "$OPTS"
 assert_contains "$OPTS_OUT" "-Xmx512M"
