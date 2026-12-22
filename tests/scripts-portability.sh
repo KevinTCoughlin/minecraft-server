@@ -234,6 +234,18 @@ out=$(ALLOW_UNSTABLE=true update_paper_stubbed --version 26.4)
 expect_output "$out" "Latest build: 64"
 [[ "$(<"$UPDATE_DIR/.paper-version")" == "26.3-270" ]]
 
+# Version matching must be literal, not regex or grep options.
+for bad_ver in '26..' '.*' '-e'; do
+    out=$(update_paper_stubbed --version "$bad_ver")
+    expect_output "$out" "Version ${bad_ver} not found"
+    reject_output "$out" "Finding latest build"
+done
+
+# Missing argument to --version must fail cleanly instead of unbound variable.
+out=$(update_paper_stubbed --version)
+expect_output "$out" "--version requires a value"
+reject_output "$out" "unbound variable"
+
 "$ROOT_DIR/tests/jvm-opts.sh"
 "$ROOT_DIR/tests/compact-headers.sh"
 "$ROOT_DIR/tests/start-script.sh"
