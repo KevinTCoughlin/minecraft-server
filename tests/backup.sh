@@ -334,10 +334,45 @@ add_file "${CASE}/backups/pre-update-20250101-000000.tar.zst" 1735689600
 check "bad pre keep" daily 7 0 1 0 -1
 check "bad pre keep word" daily 7 0 1 0 x
 
+# Missing value after --tag must exit 2 with usage instead of crashing on
+# unbound $2 under set -u.
+new_case missing-tag-arg
+rc=0
+env -i HOME="${CASE}/home" PATH="${CASE}/path:${PATH}" TMPDIR="${CASE}" \
+    MC_DATA="${CASE}/data" MC_BACKUP_DIR="${CASE}/backups" MC_BIN="${CASE}/bin" \
+    MC_LOCK="${CASE}/maintenance.lock" MC_UNIT=minecraft-test.service \
+    "$BASH" "$SCRIPT" --tag > "${CASE}/out" 2>&1 || rc=$?
+((rc == 2)) || fail "missing-tag-arg: exit ${rc}, want 2: $(cat "${CASE}/out")"
+grep -Fq "usage:" "${CASE}/out" || fail "missing-tag-arg: expected usage error, got: $(cat "${CASE}/out")"
+
+# Wildcards in MC_BACKUP_EXCLUDES must be passed literally to tar rather than
+# undergoing pathname expansion against the caller's current working directory.
+new_case excludes-glob
+printf 'nbt\n' > "${CASE}/data/world/level.dat"
+printf 'skip-me\n' > "${CASE}/data/world/scratch.tmp"
+mkdir -p "${CASE}/cwd"
+printf 'decoy\n' > "${CASE}/cwd/decoy.tmp"
+rc=0
+(
+    cd "${CASE}/cwd"
+    env -i HOME="${CASE}/home" PATH="${CASE}/path:${PATH}" TMPDIR="${CASE}" \
+        MC_DATA="${CASE}/data" MC_BACKUP_DIR="${CASE}/backups" MC_BIN="${CASE}/bin" \
+        MC_LOCK="${CASE}/maintenance.lock" MC_UNIT=minecraft-test.service \
+        MC_BACKUP_EXCLUDES='*.tmp' \
+        "$BASH" "$SCRIPT" --tag daily --no-lock > "${CASE}/out" 2>&1
+) || rc=$?
+((rc == 0)) || fail "excludes-glob: exit ${rc}: $(cat "${CASE}/out")"
+excl_archive="$(find "${CASE}/backups" -maxdepth 1 -name 'daily-*.tar.zst' | head -n 1)"
+[[ -n "$excl_archive" ]] || fail "excludes-glob: no archive created"
+excl_listing="$(tar --zstd -tf "$excl_archive")"
+if grep -Fq 'scratch.tmp' <<<"$excl_listing"; then
+    fail "excludes-glob: MC_BACKUP_EXCLUDES='*.tmp' expanded against cwd and failed to exclude scratch.tmp"
+fi
+
 seed=${BACKUP_SEED:-1}
 cases=${BACKUP_CASES:-60}
 for ((s = seed; s < seed + cases; s++)); do
     random_case "$s"
 done
 
-echo "Backup checks passed (8 regressions, ${cases} random cases from seed ${seed})"
+echo "Backup checks passed (10 regressions, ${cases} random cases from seed ${seed})"
