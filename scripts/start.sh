@@ -68,7 +68,12 @@ if ! command -v "$JAVA_CMD" &> /dev/null; then
     exit 1
 fi
 
-JAVA_VERSION=$("$JAVA_CMD" -version 2>&1 | head -n1 | cut -d'"' -f2 | cut -d'.' -f1)
+JAVA_VERSION_STR=$("$JAVA_CMD" -version 2>&1 | head -n1 | cut -d'"' -f2 || true)
+JAVA_VERSION=$(printf '%s\n' "$JAVA_VERSION_STR" | grep -oE '^[0-9]+' || true)
+if [[ -z "$JAVA_VERSION" ]]; then
+    log_error "Unable to determine Java major version from: ${JAVA_VERSION_STR:-unknown}"
+    exit 1
+fi
 if [[ "$JAVA_VERSION" -lt "$REQUIRED_JAVA" ]]; then
     log_error "Java ${REQUIRED_JAVA} or later is required. Found Java $JAVA_VERSION"
     exit 1
@@ -85,10 +90,12 @@ mkdir -p "$HEAP_DUMP_PATH"
 
 # Container mode with no limit prints its own banner from jvm-opts.sh.
 # A fixed host start with no MEMORY knob still announces MIN_RAM and MAX_RAM.
+# Uppercase without bash 4 ${var^^} so macOS /bin/bash 3.2 can run this script.
+GC_LABEL=$(printf '%s' "$GC_TYPE" | tr '[:lower:]' '[:upper:]')
 if [[ "$MEMORY_MODE" == "fixed" && -z "${MEMORY:-}" ]]; then
-    log_info "Starting PaperMC server with ${MIN_RAM} - ${MAX_RAM} RAM, GC: ${GC_TYPE^^}..."
+    log_info "Starting PaperMC server with ${MIN_RAM} - ${MAX_RAM} RAM, GC: ${GC_LABEL}..."
 else
-    log_info "Starting PaperMC server, GC: ${GC_TYPE^^}..."
+    log_info "Starting PaperMC server, GC: ${GC_LABEL}..."
 fi
 
 export MEMORY_MODE HEAP_DUMP_PATH GC_TYPE MIN_RAM MAX_RAM

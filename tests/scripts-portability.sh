@@ -220,4 +220,5 @@ expect_output "$out" "Latest build: 64"
 
 "$ROOT_DIR/tests/jvm-opts.sh"
 "$ROOT_DIR/tests/compact-headers.sh"
+"$ROOT_DIR/tests/start-script.sh"
 echo "Script portability checks passed"
