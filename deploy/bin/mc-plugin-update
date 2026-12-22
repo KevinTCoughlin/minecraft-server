@@ -129,7 +129,7 @@ log "placed ${jar}; restarting"
 
 plugin_ok() {
     local logf="${MC_DATA}/logs/latest.log"
-    grep -q "Enabling ${NAME} v${version}" "${logf}" \
+    grep -Fq "Enabling ${NAME} v${version}" "${logf}" \
         && ! grep -qE "Error occurred while enabling ${NAME}|Could not load '.*${NAME}|Disabling ${NAME}" "${logf}"
 }
 
