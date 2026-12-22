@@ -63,6 +63,20 @@ rm -f "$err"
 if MC_SSH_PORT=0 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
     fail "SSH port 0 should fail"
 fi
+err="$(mktemp)"
+if MC_SSH_PORT=08 "$BOOTSTRAP" --dry-run >/dev/null 2>"$err"; then
+    rm -f "$err"
+    fail "leading-zero SSH port 08 should fail"
+fi
+if ! grep -q 'SSH port is not valid: 08' "$err"; then
+    cat "$err" >&2
+    rm -f "$err"
+    fail "leading-zero SSH port 08 did not produce clean validation error"
+fi
+rm -f "$err"
+if MC_SSH_PORT=022 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "leading-zero SSH port 022 should fail"
+fi
 if MC_FW_REVERT_AFTER=1s "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
     fail "a 1s revert window should fail"
 fi
@@ -199,6 +213,18 @@ WORK_DIR="$(mktemp -d)"
         echo "missing fail2ban defaults were accepted" >&2
         exit 1
     fi
+    for bad_line in \
+        "permitrootlogin no" \
+        "PasswordAuthentication=yes" \
+        "PASSWORDAUTHENTICATION=no" \
+        "  pubkeyauthentication = yes"
+    do
+        printf '%s\n' "$bad_line" > "${WORK_DIR}/bad-login.conf"
+        if ! login_method_directive "${WORK_DIR}/bad-login.conf"; then
+            echo "login_method_directive missed: ${bad_line}" >&2
+            exit 1
+        fi
+    done
     write_revert_helper "${WORK_DIR}/revert.sh"
 )
 
