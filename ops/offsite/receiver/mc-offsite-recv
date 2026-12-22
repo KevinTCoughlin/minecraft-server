@@ -73,8 +73,8 @@ list)
 put)
     name=${a1:-}; size=${a2:-}; sha=${a3:-}
     [[ "${name}" =~ ${NAME_RE} ]] || die "bad archive name"
-    [[ "${size}" =~ ^[0-9]{1,12}$ && "${sha}" =~ ^[0-9a-f]{64}$ ]] || die "bad size or sha256"
-    ((size > 0 && size <= MAX_ARCHIVE_GB * GB)) || die "size ${size} outside 1..${MAX_ARCHIVE_GB}GiB"
+    [[ "${size}" =~ ^[1-9][0-9]{0,11}$ && "${sha}" =~ ^[0-9a-f]{64}$ ]] || die "bad size or sha256"
+    ((size <= MAX_ARCHIVE_GB * GB)) || die "size ${size} outside 1..${MAX_ARCHIVE_GB}GiB"
     exec 8>"${DIR}/.lock"
     flock -n 8 || die "another upload is running"
     final="${DIR}/daily/${name}"
@@ -138,8 +138,9 @@ verify)
     scratch=$(mktemp -d "${DIR}/.verify.XXXXXX")
     trap 'rm -rf "${scratch}"' EXIT
     tar --zstd -xf "${f}" -C "${scratch}" || die "extract failed"
-    level=$(sed -n 's/^level-name=//p' "${scratch}/server.properties" 2>/dev/null)
+    level=$(sed -n '/^level-name=/{s///;p;q;}' "${scratch}/server.properties" 2>/dev/null | tr -d '\r')
     [[ -n "${level}" ]] || die "server.properties missing or has no level-name"
+    [[ "${level}" != "." && "${level}" != ".." && "${level}" != */* ]] || die "unsafe level-name: ${level}"
     ldir="${scratch}/${level}"; [[ -d "${ldir}" ]] || ldir="${scratch}/worlds/${level}"
     [[ -s "${ldir}/level.dat" ]] || die "${level}/level.dat missing"
     gzip -tq "${ldir}/level.dat" || die "level.dat is not valid gzip NBT"
