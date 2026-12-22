@@ -7,7 +7,7 @@ PROJECT_DIR="${SCRIPT_DIR}/.."
 
 # Deploy target configuration (override via environment or .env file)
 DEPLOY_HOST="${DEPLOY_HOST:-}"
-DEPLOY_USER="${DEPLOY_USER:-$USER}"
+DEPLOY_USER="${DEPLOY_USER:-${USER:-}}"
 DEPLOY_PATH="${DEPLOY_PATH:-minecraft-server}"
 DEPLOY_PORT="${DEPLOY_PORT:-22}"
 
@@ -27,7 +27,7 @@ log_step() { echo -e "${BLUE}[STEP]${NC} $1"; }
 ENV_FILE="${PROJECT_DIR}/.env"
 if [[ -f "$ENV_FILE" ]]; then
     log_info "Loading configuration from .env"
-    while IFS='=' read -r key value; do
+    while IFS='=' read -r key value || [[ -n "$key" || -n "$value" ]]; do
         key="${key%$'\r'}"
         value="${value%$'\r'}"
         [[ -z "$key" || "$key" == \#* ]] && continue
@@ -40,6 +40,10 @@ if [[ -f "$ENV_FILE" ]]; then
                 ;;
         esac
     done < "$ENV_FILE"
+fi
+
+if [[ -z "$DEPLOY_USER" ]]; then
+    DEPLOY_USER="$(id -un)"
 fi
 
 # Validate configuration
