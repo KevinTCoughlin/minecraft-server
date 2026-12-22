@@ -245,7 +245,7 @@ warn_about_limit() {
     local limit_bytes="$1"
     local heap_bytes="$2"
     local percent="${3:-}"
-    local limit_label headroom head_label whole=""
+    local limit_label headroom head_label whole="" frac=""
     limit_label=$(bytes_to_label "$limit_bytes")
     if ((limit_bytes < MIN_LIMIT_BYTES)); then
         printf 'Warning: the container memory limit is %s, which is under 1G. Paper often fails to keep up in a limit that small. The server will still start. Raise it, for example: docker run -m 2g …\n' \
@@ -264,7 +264,10 @@ warn_about_limit() {
     if [[ -n "$percent" ]]; then
         percent="${percent%\%}"
         whole="${percent%%.*}"
-        if [[ "$whole" =~ ^[0-9]+$ ]] && ((whole > 90)); then
+        if [[ "$percent" == *.* ]]; then
+            frac="${percent#*.}"
+        fi
+        if [[ "$whole" =~ ^[0-9]+$ ]] && { ((10#$whole > 90)) || { ((10#$whole == 90)) && [[ "$frac" =~ [1-9] ]]; }; }; then
             if [[ -n "$reasons" ]]; then
                 reasons="${reasons}; the heap is over 90% of the limit"
             else
@@ -313,6 +316,7 @@ classify_memory() {
         if ((${#num} > 6)); then
             die_memory "MEMORY=${value} is too large. Use a size such as 2G or 4G, a percentage such as 75%, or auto."
         fi
+        num=$((10#$num))
         if ((num == 0)); then
             die_memory "MEMORY=${value} is zero. Use a size such as 2G or 4G, a percentage such as 75%, or auto."
         fi
@@ -479,7 +483,7 @@ case "$compact_headers" in
     ""|0|false|no|off)
         ;;
     1|true|yes|on)
-        if ! printf '%s\n' "${flags[@]}" | grep -F -x -q -- '-XX:+UnlockExperimentalVMOptions'; then
+        if ! grep -F -x -q -- '-XX:+UnlockExperimentalVMOptions' < <(printf '%s\n' "${flags[@]}"); then
             flags+=("-XX:+UnlockExperimentalVMOptions")
         fi
         flags+=("-XX:+UseCompactObjectHeaders")
