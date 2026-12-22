@@ -25,14 +25,14 @@ class AutoJoinCommandTest {
     @Test
     fun `reload message reports the new enabled and auto-start values`() {
         val on = AutoJoinSettings.defaults
-        val off = on.copy(enabled = false, autoStart = false)
+        val off = on.copy(enabled = false, autoStart = false, autoRestart = false)
 
         assertEquals(
-            "PaintballAutoJoin reloaded: enabled=true auto-start=true",
+            "PaintballAutoJoin reloaded: enabled=true auto-start=true auto-restart=true",
             legacy.serialize(reloadedMessage(on)),
         )
         assertEquals(
-            "PaintballAutoJoin reloaded: enabled=false auto-start=false",
+            "PaintballAutoJoin reloaded: enabled=false auto-start=false auto-restart=false",
             legacy.serialize(reloadedMessage(off)),
         )
     }

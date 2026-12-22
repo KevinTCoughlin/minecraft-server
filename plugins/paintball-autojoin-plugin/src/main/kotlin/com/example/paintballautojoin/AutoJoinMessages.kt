@@ -14,6 +14,9 @@ internal const val START_PERMISSION: String = "paintball.start"
 /** Ticks to wait after `/mv tp` before trying `/pb join` again. */
 internal const val FALLBACK_RETRY_TICKS: Long = 20L
 
+/** How often auto-restart reads the arena. One second is enough to catch Ending. */
+internal const val RESTART_CHECK_TICKS: Long = 20L
+
 internal fun enabledStatus(settings: AutoJoinSettings): String =
     "PaintballAutoJoin enabled=${settings.enabled} arena=${settings.arena} world=${settings.world} joinDelay=${settings.joinDelayTicks}t"
 
@@ -30,7 +33,7 @@ internal fun presenceMessage(name: String, version: String?, enabled: Boolean): 
 
 internal fun reloadedMessage(settings: AutoJoinSettings): Component =
     Component.text(
-        "PaintballAutoJoin reloaded: enabled=${settings.enabled} auto-start=${settings.autoStart}",
+        "PaintballAutoJoin reloaded: enabled=${settings.enabled} auto-start=${settings.autoStart} auto-restart=${settings.autoRestart}",
     )
 
 internal fun usageMessage(label: String): Component =
@@ -47,3 +50,6 @@ internal fun giveUpWarning(playerName: String, world: String): String =
 
 internal fun joinedInfo(playerName: String, arena: String): String =
     "Auto-joined $playerName to $arena"
+
+internal fun restartedInfo(arena: String): String =
+    "Auto-restarted $arena"

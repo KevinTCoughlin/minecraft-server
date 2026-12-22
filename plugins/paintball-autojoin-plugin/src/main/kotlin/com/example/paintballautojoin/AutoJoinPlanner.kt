@@ -44,8 +44,8 @@ internal sealed interface CommandAction {
 }
 
 /**
- * Login is the only trigger. Leaving a match or teleporting to another world
- * does not schedule another join.
+ * Login joins the arena. Auto-restart after a match is planned separately.
+ * Leaving a match or teleporting to another world does not schedule another join.
  */
 internal fun planLogin(settings: AutoJoinSettings, hasSkipPermission: Boolean): LoginPlan {
     if (!settings.enabled || hasSkipPermission) return LoginPlan.Ignore
