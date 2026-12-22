@@ -122,8 +122,8 @@ parse_args() {
 }
 
 valid_port() {
-    [[ "$1" =~ ^[0-9]+$ ]] || return 1
-    [[ "$1" -ge 1 && "$1" -le 65535 ]]
+    [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+    (( 10#$1 >= 1 && 10#$1 <= 65535 ))
 }
 
 valid_revert_after() {
@@ -212,7 +212,7 @@ ops_path() {
 # True when a drop-in would change how users authenticate.
 login_method_directive() {
     local file="$1"
-    grep -E -q '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication|PermitEmptyPasswords)[[:space:]]' "$file"
+    grep -E -i -q '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|KbdInteractiveAuthentication|PubkeyAuthentication|AuthenticationMethods|ChallengeResponseAuthentication|PermitEmptyPasswords)([[:space:]]+|=)' "$file"
 }
 
 install_if_changed() {
