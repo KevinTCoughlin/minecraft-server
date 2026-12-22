@@ -50,6 +50,7 @@ fi
 "${ROOT_DIR}/tests/backup.sh"
 "${ROOT_DIR}/tests/restore-test.sh"
 "${ROOT_DIR}/tests/idle-player-count.sh"
+"${ROOT_DIR}/tests/chunky-idle.sh"
 "${ROOT_DIR}/tests/server-update-tags.sh"
 "${ROOT_DIR}/tests/server-update-rollback.sh"
 "${ROOT_DIR}/tests/server-update-checks.sh"
