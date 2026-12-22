@@ -197,7 +197,7 @@ EOF
     ) &
     TIMER_PID=$!
 
-    if [[ "$when" == "early" ]]; then
+    if [[ "$when" == "early" || "$when" == "early-twice" ]]; then
         local _i
         for _i in $(seq 1 50); do
             [[ -f "$data/logs/java-started" ]] && break
@@ -212,6 +212,10 @@ EOF
             fail "${name}: server was already ready before SIGTERM"
         fi
         kill -TERM "$EP_PID"
+        if [[ "$when" == "early-twice" ]]; then
+            sleep 0.2
+            kill -TERM "$EP_PID"
+        fi
     else
         local _i
         for _i in $(seq 1 80); do
@@ -225,6 +229,10 @@ EOF
             fail "${name}: server did not reach Done"
         fi
         kill -TERM "$EP_PID"
+        if [[ "$when" == "ready-twice" ]]; then
+            sleep 0.2
+            kill -TERM "$EP_PID"
+        fi
     fi
 
     local status
@@ -277,16 +285,35 @@ EOF
     echo "ok ${name}"
 }
 
-run_case "early-stop" accept early
-run_case "stop-after-ready" accept ready
-run_case "retry-ignored-stop" drop-first early
+case_filter="${1:-all}"
+want_case() {
+    [[ "$case_filter" == "all" || "$case_filter" == "$1" ]]
+}
+
+if want_case "early-stop"; then
+    run_case "early-stop" accept early
+fi
+if want_case "stop-after-ready"; then
+    run_case "stop-after-ready" accept ready
+fi
+if want_case "repeated-sigterm-early"; then
+    run_case "repeated-sigterm-early" accept early-twice
+fi
+if want_case "repeated-sigterm-ready"; then
+    MC_FAKE_JAVA_SHUTDOWN_DELAY=0.8 run_case "repeated-sigterm-ready" accept ready-twice
+fi
+if want_case "retry-ignored-stop"; then
+    run_case "retry-ignored-stop" drop-first early
+fi
 # A wall clock that jumps 5s on the second read used to satisfy the retry
 # delay immediately and write a second "stop" while shutdown was still being
 # logged. The server then exited 3. Poll quickly and hold the shutdown line
 # so the watcher is awake inside that window.
-MC_FAKE_JAVA_SHUTDOWN_DELAY=0.6 \
-    MC_STOP_POLL_SECONDS=0.05 \
-    MC_IDLE_POLL_SECONDS=0.05 \
-    MC_FAKE_DATE_JUMP_MS=5000 \
-    run_case "clock-jump-one-stop" accept ready
+if want_case "clock-jump-one-stop"; then
+    MC_FAKE_JAVA_SHUTDOWN_DELAY=0.6 \
+        MC_STOP_POLL_SECONDS=0.05 \
+        MC_IDLE_POLL_SECONDS=0.05 \
+        MC_FAKE_DATE_JUMP_MS=5000 \
+        run_case "clock-jump-one-stop" accept ready
+fi
 echo "Entrypoint stop tests passed"
