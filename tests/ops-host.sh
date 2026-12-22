@@ -292,6 +292,45 @@ check_out="$(PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver
     OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" run_offsite --check)"
 grep -q 'check ok (ssh)' <<<"$check_out" || fail "ssh check failed: ${check_out}"
 
+# Reject leading-zero (octal) and non-numeric retention, age, and R2 cap values
+# before any remote call or arithmetic evaluation.
+for bad_weekly in 08 010 -1 abc; do
+    if PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+        OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+        OFFSITE_WEEKLY_KEEP="$bad_weekly" run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_WEEKLY_KEEP=${bad_weekly}"
+    fi
+done
+for bad_age in 08 010 -1 abc; do
+    if PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+        OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+        OFFSITE_MAX_AGE_H="$bad_age" run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_MAX_AGE_H=${bad_age}"
+    fi
+done
+
+cat > "${WORK}/rclone-check" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod 755 "${WORK}/rclone-check"
+mkdir -p "${WORK}/rclone-bin"
+ln -sf "${WORK}/rclone-check" "${WORK}/rclone-bin/rclone"
+if ! command -v jq >/dev/null 2>&1; then
+    ln -sf "${WORK}/rclone-check" "${WORK}/rclone-bin/jq"
+fi
+for bad_max_gb in 08 010 -1 abc; do
+    if PATH="${WORK}/rclone-bin:${PATH}" OFFSITE_TARGET=r2 \
+        OFFSITE_RCLONE_REMOTE="fake:bucket" OFFSITE_MAX_GB="$bad_max_gb" \
+        run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_MAX_GB=${bad_max_gb}"
+    fi
+done
+# Canonical 0 remains valid for weekly retention, max age, and R2 cap.
+PATH="${WORK}/rclone-bin:${PATH}" OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="fake:bucket" \
+    OFFSITE_WEEKLY_KEEP=0 OFFSITE_MAX_AGE_H=0 OFFSITE_MAX_GB=0 \
+    run_offsite --check >/dev/null || fail "mc-offsite rejected valid 0 config values"
+
 # Receiver rejects a bad archive name before it reads a body.
 recv_dir="${WORK}/recv"
 mkdir -p "$recv_dir"
