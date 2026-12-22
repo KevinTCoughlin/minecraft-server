@@ -107,6 +107,33 @@ out="$(run_reboot --dry-run)"
 grep -q 'no reboot required' <<<"$out" || fail "missing reboot-required file should skip: ${out}"
 [[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran when no reboot was required"
 
+# --help/-h must print usage without rebooting, and unknown flags (like a
+# --dryrun typo) must exit 2 instead of falling through to a real reboot.
+for help_arg in --help -h; do
+    rc=0
+    out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+        run_reboot "$help_arg" 2>&1)" || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "mc-reboot-if-idle ${help_arg} exited ${rc}: ${out}"
+    grep -F -q 'mc-reboot-if-idle' <<<"$out" || fail "mc-reboot-if-idle ${help_arg} missing usage: ${out}"
+    if grep -F -q 'set -euo pipefail' <<<"$out"; then
+        fail "mc-reboot-if-idle ${help_arg} leaked script code into usage: ${out}"
+    fi
+    [[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle ${help_arg} invoked the reboot command"
+done
+for bad_arg in --dryrun -n --bogus; do
+    rc=0
+    out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+        run_reboot "$bad_arg" 2>&1)" || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "mc-reboot-if-idle ${bad_arg} exited ${rc} (expected 2): ${out}"
+    grep -F -q 'unknown argument' <<<"$out" || fail "mc-reboot-if-idle ${bad_arg} missing error: ${out}"
+    [[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle ${bad_arg} invoked the reboot command"
+done
+rc=0
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+    run_reboot --dry-run --bogus 2>&1)" || rc=$?
+[[ "$rc" -eq 2 ]] || fail "mc-reboot-if-idle --dry-run --bogus exited ${rc} (expected 2): ${out}"
+[[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle --dry-run --bogus invoked the reboot command"
+
 out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
     run_reboot --dry-run)"
 grep -F -q 'would reboot (dry run)' <<<"$out" || fail "idle host should dry-run reboot: ${out}"
