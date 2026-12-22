@@ -8,3 +8,7 @@ join-delay-ticks: 70
 start-delay-ticks: 20
 # false = only join the lobby, someone types /pb start.
 auto-start: true
+# After a match returns players to the lobby, start the next round automatically.
+auto-restart: true
+# Wait this long after the arena is Ready in the lobby before /pb start (200 ticks = 10 seconds).
+restart-delay-ticks: 200
