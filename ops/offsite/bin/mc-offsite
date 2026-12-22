@@ -102,7 +102,8 @@ if [[ "${TARGET}" == none ]]; then
 fi
 [[ "${TARGET}" == ssh || "${TARGET}" == r2 ]] || fail "unknown OFFSITE_TARGET '${TARGET}' (none|ssh|r2)"
 [[ "${ENCRYPT}" == none || "${ENCRYPT}" == gpg ]] || fail "unknown OFFSITE_ENCRYPT '${ENCRYPT}' (none|gpg)"
-[[ "${DAILY_KEEP}" =~ ^[1-9][0-9]*$ && "${WEEKLY_KEEP}" =~ ^[0-9]+$ ]] || fail "retention values must be numbers (daily >= 1)"
+[[ "${DAILY_KEEP}" =~ ^[1-9][0-9]*$ && "${WEEKLY_KEEP}" =~ ^(0|[1-9][0-9]*)$ ]] || fail "retention values must be decimal whole numbers (daily >= 1)"
+[[ "${MAX_AGE_H}" =~ ^(0|[1-9][0-9]*)$ ]] || fail "OFFSITE_MAX_AGE_H must be a decimal whole number"
 if [[ "${ENCRYPT}" == gpg ]]; then
     [[ -r "${PASSFILE}" ]] || fail "OFFSITE_ENCRYPT=gpg but ${PASSFILE} is missing"
     command -v gpg >/dev/null || fail "gpg not installed"
@@ -146,6 +147,7 @@ r2_setup() {
         REMOTE=":s3:${R2_BUCKET}${R2_PREFIX:+/${R2_PREFIX%/}}"
     fi
     MAX_GB="${OFFSITE_MAX_GB:-10}"   # R2 free tier is 10 GB-month; 7+4 copies of a 1 GB archive exceed it
+    [[ "${MAX_GB}" =~ ^(0|[1-9][0-9]*)$ ]] || fail "OFFSITE_MAX_GB must be a decimal whole number"
 }
 rc() { RCLONE_CONFIG=/dev/null rclone --retries 3 --low-level-retries 5 "$@"; }
 
