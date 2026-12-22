@@ -22,11 +22,12 @@ log_step() { echo -e "${BLUE}[STEP]${NC} $1"; }
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP_NAME="minecraft-backup-${TIMESTAMP}.tar.gz"
 
-# Create backup directory
+# Create backup directory and pin it absolute before changing into SERVER_DIR.
 mkdir -p "$BACKUP_DIR"
+BACKUP_DIR="$(CDPATH='' cd -- "$BACKUP_DIR" && pwd)"
 
 # Check if world directories exist
-cd "$SERVER_DIR"
+CDPATH='' cd -- "$SERVER_DIR"
 
 WORLDS=()
 for level_file in ./*/level.dat; do
