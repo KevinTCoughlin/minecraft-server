@@ -56,6 +56,16 @@ is_server_running() {
     tmux has-session -t "minecraft-server" 2>/dev/null
 }
 
+ACTIVE_TMP_DIR=""
+
+cleanup_tmp_dir() {
+    if [[ -n "${ACTIVE_TMP_DIR}" ]]; then
+        rm -rf "${ACTIVE_TMP_DIR}"
+        ACTIVE_TMP_DIR=""
+    fi
+}
+trap cleanup_tmp_dir EXIT
+
 # =============================================================================
 # Main
 # =============================================================================
@@ -87,7 +97,7 @@ main() {
 
         if [[ -d "$dest" ]]; then
             log "SKIP: $name (already exists)"
-            ((skipped++))
+            skipped=$((skipped + 1))
             continue
         fi
 
@@ -102,12 +112,12 @@ main() {
         local tmp_dir="$SERVER_DIR/.map-install-${name}-$$"
         rm -rf "$tmp_dir"
         mkdir -p "$tmp_dir"
-        trap 'rm -rf "$tmp_dir"' EXIT
+        ACTIVE_TMP_DIR="$tmp_dir"
 
         log "  Downloading from $url..."
         if ! curl -fSL -o "$tmp_dir/map.zip" "$url"; then
             log "  ERROR: Download failed for $name, skipping"
-            rm -rf "$tmp_dir"
+            cleanup_tmp_dir
             continue
         fi
 
@@ -120,7 +130,7 @@ main() {
         world_dir="$(find "$tmp_dir/extracted" -name "level.dat" -print -quit 2>/dev/null)"
         if [[ -z "$world_dir" ]]; then
             log "  ERROR: No level.dat found in zip for $name, skipping"
-            rm -rf "$tmp_dir"
+            cleanup_tmp_dir
             continue
         fi
         world_dir="$(dirname "$world_dir")"
@@ -144,9 +154,8 @@ main() {
             log "  Server not running; import with: mv import $name normal"
         fi
 
-        rm -rf "$tmp_dir"
-        trap - EXIT
-        ((installed++))
+        cleanup_tmp_dir
+        installed=$((installed + 1))
         log "  Done: $name"
     done
 
