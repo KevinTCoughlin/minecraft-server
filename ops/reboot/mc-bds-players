@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Print humans=N for the minecraft-bedrock sidecar (BDS "list").
+# Exit 1 when the count cannot be read, so callers treat "unknown" as busy.
+# send-command writes to the server console; the reply is in the container log.
+set -euo pipefail
+CONTAINER="${MC_BDS_CONTAINER:-minecraft-bedrock}"
+ENGINE="${MC_BDS_ENGINE:-podman}"
+if ! command -v "$ENGINE" >/dev/null 2>&1; then
+    echo "humans=unknown"
+    exit 1
+fi
+if ! "$ENGINE" inspect "$CONTAINER" >/dev/null 2>&1; then
+    echo "humans=unknown"
+    exit 1
+fi
+if ! "$ENGINE" exec "$CONTAINER" send-command list >/dev/null 2>&1; then
+    echo "humans=unknown"
+    exit 1
+fi
+# Give the dedicated server a moment to print the list line.
+sleep "${MC_BDS_LIST_WAIT:-1}"
+out=$("$ENGINE" logs --tail 40 "$CONTAINER" 2>/dev/null || true)
+# BDS: "There are 0/6 players online:" or "There are 0 players online:"
+n=$(printf '%s\n' "$out" | sed -nE 's/.*[Tt]here are ([0-9]+)(\/[0-9]+)? players online.*/\1/p' | tail -1)
+[[ "$n" =~ ^[0-9]+$ ]] || { echo "humans=unknown"; exit 1; }
+echo "humans=${n}"

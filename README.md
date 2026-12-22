@@ -88,7 +88,7 @@ docker-compose down
 
 A Debian 13 VPS is brought up to the mc-dev base hardening with [`ops/bootstrap-host.sh`](ops/README.md): the nftables, fail2ban, and unattended-upgrades packages, daily upgrades that do not reboot the host, an sshd jail whose bans grow for repeat offenders, an SSH drop-in that does not change login methods, sysctl, and a default-drop firewall for SSH, Minecraft Java, and Bedrock. The firewall step arms a five-minute revert timer before it loads the rules. Podman and the Quadlet deploy are not part of this script. RCON passwords stay in a host env file and are not in git.
 
-The rootless Podman units, backup and update timers, and dev/dad world swap are in [`deploy/`](deploy/README.md). Copy that tree to `~mc/deploy` on the host. Off-box copies of the dev backups are [`ops/offsite`](ops/offsite/README.md), which replaces the older R2-only uploader.
+The rootless Podman units, backup and update timers, and dev/dad world swap are in [`deploy/`](deploy/README.md). Copy that tree to `~mc/deploy` on the host. The Bedrock Dedicated Server sidecar (`minecraft-bedrock`, NetherNet on `19133`) is in that same tree; pack install and RAM notes are in [`docs/bedrock-dedicated.md`](docs/bedrock-dedicated.md). Off-box copies of the dev backups are [`ops/offsite`](ops/offsite/README.md), which replaces the older R2-only uploader.
 
 ```bash
 sudo ops/bootstrap-host.sh --dry-run
@@ -113,7 +113,7 @@ minecraft-server/
 │   ├── paintball-autojoin-plugin/ # Login auto-join for an RPE Paintball arena
 │   └── arena-announcer-plugin/   # Arena callouts for Java and Bedrock, no RPEngine
 ├── ops/                       # Debian VPS host bootstrap, idle reboot, offsite backups
-├── deploy/                    # Rootless Podman Quadlet, user timers, world swap
+├── deploy/                    # Rootless Podman Quadlet, user timers, world swap, Bedrock sidecar
 ├── scripts/                   # Management scripts
 ├── docker/                    # Docker configuration
 │   └── bundled-plugins.lock  # Pinned RPEngine and RPE Paintball commits

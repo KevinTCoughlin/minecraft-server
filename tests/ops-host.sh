@@ -59,7 +59,22 @@ chmod 755 "${WORK}/no-reboot"
 cat > "${WORK}/as-up" <<'EOF'
 #!/bin/bash
 if [[ "${1:-}" == "systemctl" ]]; then
-    exit 0
+    unit="${@: -1}"
+    case "$unit" in
+        minecraft-dev.service|minecraft-dad.service) exit 0 ;;
+        *) exit 1 ;;
+    esac
+fi
+exec "$@"
+EOF
+cat > "${WORK}/as-bds-up" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == "systemctl" ]]; then
+    unit="${@: -1}"
+    case "$unit" in
+        minecraft-bedrock.service) exit 0 ;;
+        *) exit 1 ;;
+    esac
 fi
 exec "$@"
 EOF
@@ -91,8 +106,22 @@ cat > "${WORK}/who-busy" <<'EOF'
 #!/bin/bash
 printf '%s\n' "someone"
 EOF
-chmod 755 "${WORK}/as-up" "${WORK}/as-down" "${WORK}/rcon-zero" \
-    "${WORK}/rcon-two" "${WORK}/rcon-bad" "${WORK}/who-empty" "${WORK}/who-busy"
+cat > "${WORK}/bds-zero" <<'EOF'
+#!/bin/bash
+printf '%s\n' "humans=0"
+EOF
+cat > "${WORK}/bds-two" <<'EOF'
+#!/bin/bash
+printf '%s\n' "humans=2"
+EOF
+cat > "${WORK}/bds-bad" <<'EOF'
+#!/bin/bash
+printf '%s\n' "humans=unknown"
+exit 1
+EOF
+chmod 755 "${WORK}/as-up" "${WORK}/as-bds-up" "${WORK}/as-down" "${WORK}/rcon-zero" \
+    "${WORK}/rcon-two" "${WORK}/rcon-bad" "${WORK}/who-empty" "${WORK}/who-busy" \
+    "${WORK}/bds-zero" "${WORK}/bds-two" "${WORK}/bds-bad"
 PLAYERS="${ROOT_DIR}/ops/reboot/mc-players"
 
 run_reboot() {
@@ -130,6 +159,21 @@ grep -F -q 'idle: rebooting' <<<"$out" || fail "idle required reboot should call
 grep -q 'called' "$REBOOT_LOG" || fail "reboot override was not invoked"
 : > "$REBOOT_LOG"
 
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" MC_BDS_PLAYERS="${WORK}/bds-two" \
+    MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
+grep -F -q 'minecraft-bedrock: 2 player(s) online; not rebooting' <<<"$out" \
+    || fail "Bedrock sidecar players should block reboot: ${out}"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" MC_BDS_PLAYERS="${WORK}/bds-bad" \
+    MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
+grep -F -q 'minecraft-bedrock: player count unknown' <<<"$out" \
+    || fail "unknown Bedrock player count should block reboot: ${out}"
+
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" MC_BDS_PLAYERS="${WORK}/bds-zero" \
+    MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
+grep -F -q 'would reboot (dry run)' <<<"$out" \
+    || fail "idle Bedrock sidecar should not block reboot: ${out}"
+
 # mc-players parses Paper's list line and fails closed otherwise.
 fake_rcon="${WORK}/fake-rcon"
 cat > "$fake_rcon" <<'EOF'
@@ -145,6 +189,34 @@ printf '%s\n' "not a list"
 EOF
 if MC_RCON="$fake_rcon" "$ROOT_DIR/ops/reboot/mc-players" >/dev/null 2>&1; then
     fail "mc-players accepted an unreadable count"
+fi
+
+# mc-bds-players parses a BDS list line from container logs and fails closed.
+fake_engine="${WORK}/fake-engine"
+cat > "$fake_engine" <<'EOF'
+#!/bin/bash
+case "${1:-}" in
+    inspect) exit 0 ;;
+    exec) exit 0 ;;
+    logs) printf '%s\n' "There are 3/6 players online:" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod 755 "$fake_engine"
+bds_players="$(MC_BDS_ENGINE="$fake_engine" MC_BDS_LIST_WAIT=0 "$ROOT_DIR/ops/reboot/mc-bds-players")"
+[[ "$bds_players" == "humans=3" ]] || fail "mc-bds-players parsed ${bds_players}"
+cat > "$fake_engine" <<'EOF'
+#!/bin/bash
+case "${1:-}" in
+    inspect) exit 0 ;;
+    exec) exit 0 ;;
+    logs) printf '%s\n' "no list line" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod 755 "$fake_engine"
+if MC_BDS_ENGINE="$fake_engine" MC_BDS_LIST_WAIT=0 "$ROOT_DIR/ops/reboot/mc-bds-players" >/dev/null 2>&1; then
+    fail "mc-bds-players accepted an unreadable count"
 fi
 
 # mc-rcon reads the env file path and refuses a loose or empty password file.

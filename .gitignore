@@ -59,6 +59,9 @@ rcon.env
 offsite.env
 r2.env
 deploy/world/*.env
+deploy/bedrock/*.env
+*.mcaddon
+*.mcpack
 
 # Backups
 backups/
