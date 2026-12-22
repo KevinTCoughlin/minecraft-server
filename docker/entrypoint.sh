@@ -541,15 +541,16 @@ wait "$JAVA_PID"
 status=$?
 set -e
 
-# SIGTERM interrupts wait while Java is still saving, or while it is still
-# starting and "stop" has not been sent yet. Keep waiting so a clean exit
-# is what Docker observes inside the stop grace period.
-if [[ "$STOP_REQUESTED" -eq 1 ]] && kill -0 "$JAVA_PID" 2>/dev/null; then
+# SIGTERM/SIGINT interrupts wait while Java is still saving, or while it is
+# still starting and "stop" has not been sent yet. Keep waiting across
+# repeated signals so a clean exit is what Docker observes inside the stop
+# grace period.
+while [[ "$STOP_REQUESTED" -eq 1 ]] && kill -0 "$JAVA_PID" 2>/dev/null; do
     set +e
     wait "$JAVA_PID"
     status=$?
     set -e
-fi
+done
 
 if [[ -n "$WATCHER_PID" ]]; then
     kill "$WATCHER_PID" 2>/dev/null || true
