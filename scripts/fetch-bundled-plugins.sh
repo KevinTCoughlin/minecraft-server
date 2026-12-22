@@ -76,16 +76,36 @@ sha256_of() {
     fi
 }
 
+java_version_line() {
+    local bin="$1"
+    local output line
+    output=$("$bin" -version 2>&1 || true)
+    line=$(grep -m1 'version "' <<< "$output" || true)
+    if [[ -n "$line" ]]; then
+        printf '%s\n' "$line"
+    else
+        head -n 1 <<< "$output"
+    fi
+}
+
 java_major() {
     local bin="$1"
-    local line major
-    line=$("$bin" -version 2>&1 | head -n 1 || true)
-    major=$(printf '%s\n' "$line" | sed -E 's/.*version "([0-9]+).*/\1/')
+    local line version_str major=""
+    line=$(java_version_line "$bin")
+    if [[ "$line" == *'version "'* ]]; then
+        version_str="${line#*version \"}"
+        version_str="${version_str%%\"*}"
+        if [[ "$version_str" =~ ^1\.([0-9]+) ]]; then
+            major="${BASH_REMATCH[1]}"
+        elif [[ "$version_str" =~ ^([0-9]+) ]]; then
+            major="${BASH_REMATCH[1]}"
+        fi
+    fi
     if [[ ! "$major" =~ ^[0-9]+$ ]]; then
         echo "Could not read a Java version from: ${line}" >&2
         exit 1
     fi
-    printf '%s\n' "$major"
+    printf '%s\n' "$((10#$major))"
 }
 
 java_home_of() {
@@ -201,7 +221,7 @@ gradle_shadow() {
     local work="$1"
     local java_home="$2"
     local label="$3"
-    echo "Building ${label} with Java $("${java_home}/bin/java" -version 2>&1 | head -n 1)"
+    echo "Building ${label} with Java $(java_version_line "${java_home}/bin/java")"
     (
         export JAVA_HOME="$java_home"
         export PATH="${JAVA_HOME}/bin:${PATH}"
