@@ -149,3 +149,85 @@ fi
 [[ ! -e "$data/plugins/.bundled-replace" ]] || fail "replace manifest was copied onto the volume"
 
 echo "ok volume keeps configs and replaces stale jars"
+
+# fetch-bundled-plugins.sh parses Java version across JAVA_TOOL_OPTIONS
+# diagnostic lines and avoids pipefail SIGPIPE when logging java -version.
+FETCH_SCRIPT="${ROOT_DIR}/scripts/fetch-bundled-plugins.sh"
+fetch_out="${WORK}/fetch-out"
+fake_jdk25="${WORK}/jdk25"
+fake_jdk21="${WORK}/jdk21"
+fake_bin="${WORK}/fetch-bin"
+mkdir -p "${fake_jdk25}/bin" "${fake_jdk21}/bin" "${fake_bin}"
+
+cat > "${fake_jdk25}/bin/java" <<'EOF'
+#!/usr/bin/env bash
+printf 'Picked up JAVA_TOOL_OPTIONS: -Xmx512m\n' >&2
+printf 'openjdk version "25-ea" 2025-09-16\n' >&2
+EOF
+chmod 755 "${fake_jdk25}/bin/java"
+
+err_file="${WORK}/fetch-jdk25.err"
+if JAVA21_HOME="" JAVA_HOME_21_X64="" JAVA_HOME="$fake_jdk25" \
+    "$FETCH_SCRIPT" --out "$fetch_out" --only engine >/dev/null 2>"$err_file"; then
+    fail "fetch-bundled-plugins accepted Java 25 for RPEngine"
+fi
+if ! grep -Fq "does not run on Java 25" "$err_file"; then
+    cat "$err_file" >&2
+    fail "fetch-bundled-plugins did not parse Java 25 across JAVA_TOOL_OPTIONS diagnostic line"
+fi
+
+cat > "${fake_jdk21}/bin/java" <<'EOF'
+#!/usr/bin/env bash
+printf 'Picked up JAVA_TOOL_OPTIONS: -Xmx512m\n' >&2
+printf 'openjdk version "21.0.5" 2024-10-15\n' >&2
+python3 -c 'import sys; sys.stderr.write("x" * 131072 + "\n")'
+EOF
+chmod 755 "${fake_jdk21}/bin/java"
+
+cat > "${fake_bin}/git" <<EOF
+#!/usr/bin/env bash
+work=""
+if [[ "\${1:-}" == "-C" ]]; then
+    work="\$2"
+    shift 2
+fi
+case "\${1:-}" in
+    init)
+        mkdir -p "\${3}"
+        cat > "\${3}/gradlew" <<'GR'
+#!/usr/bin/env bash
+echo "fake-gradlew-ran"
+exit 42
+GR
+        chmod 755 "\${3}/gradlew"
+        ;;
+    rev-parse)
+        printf '%s\n' "${rp_commit}"
+        ;;
+esac
+exit 0
+EOF
+chmod 755 "${fake_bin}/git"
+
+run_out="${WORK}/fetch-jdk21.out"
+fetch_rc=0
+python3 - "$FETCH_SCRIPT" "$fetch_out" "$fake_jdk21" "${fake_bin}:${PATH}" >"$run_out" 2>&1 <<'PY' || fetch_rc=$?
+import os, subprocess, sys
+env = os.environ.copy()
+env["JAVA21_HOME"] = ""
+env["JAVA_HOME_21_X64"] = ""
+env["JAVA_HOME"] = sys.argv[3]
+env["PATH"] = sys.argv[4]
+res = subprocess.run([sys.argv[1], "--out", sys.argv[2], "--only", "engine"], env=env, restore_signals=True)
+sys.exit(res.returncode)
+PY
+if ! grep -Fq 'Building RPEngine with Java openjdk version "21.0.5"' "$run_out"; then
+    cat "$run_out" >&2
+    fail "fetch-bundled-plugins did not log parsed Java 21 version without SIGPIPE (rc=${fetch_rc})"
+fi
+if ! grep -Fq 'fake-gradlew-ran' "$run_out"; then
+    cat "$run_out" >&2
+    fail "fetch-bundled-plugins aborted before invoking gradlew (rc=${fetch_rc})"
+fi
+
+echo "ok fetch-bundled-plugins Java version parsing"
