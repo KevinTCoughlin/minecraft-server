@@ -150,9 +150,10 @@ step_packages() {
     install_if_changed "${SRC}/needrestart-list-only.conf" /etc/needrestart/conf.d/50-list-only.conf 644 || true
     install_if_changed "${SRC}/needrestart-reboot-flag" /usr/local/sbin/needrestart-reboot-flag 755 || true
     install_if_changed "${SRC}/apt-99zz-reboot-flag" /etc/apt/apt.conf.d/99zz-reboot-flag 644 || true
-    local want=(auditd needrestart debsums apt-show-versions) missing=() p
+    local want=(auditd needrestart debsums apt-show-versions) missing=() p status
     for p in "${want[@]}"; do
-        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q "install ok installed" || missing+=("$p")
+        status="$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null || true)"
+        [[ "$status" == *"install ok installed"* ]] || missing+=("$p")
     done
     if ((${#missing[@]})); then
         if ((DRY_RUN)); then info "would apt-get install ${missing[*]}"; else
