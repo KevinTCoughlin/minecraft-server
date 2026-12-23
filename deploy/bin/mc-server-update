@@ -126,11 +126,12 @@ checks=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/check-
 status=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/status")
 verdict=$(jq -rn --argjson c "${checks}" --argjson s "${status}" '
   ($c.check_runs // []) as $runs
+  | ($s.statuses // []) as $statuses
   | ([$runs[] | select(.status != "completed")] | length) as $pending
-  | ([$runs[] | select(.conclusion as $x | ["failure","cancelled","timed_out","action_required","startup_failure"] | index($x))] | length) as $bad
-  | if $pending > 0 then "pending"
+  | ([$runs[] | select(.status == "completed" and ((.conclusion as $x | ["success","skipped","neutral"] | index($x)) == null))] | length) as $bad
+  | if $pending > 0 or (($statuses | length) > 0 and $s.state == "pending") then "pending"
     elif $bad > 0 or ($s.state == "failure" or $s.state == "error") then "failed"
-    elif ($runs | length) == 0 and ($s.statuses | length) == 0 then "none"
+    elif ($runs | length) == 0 and ($statuses | length) == 0 then "none"
     else "ok" end')
 nruns=$(jq -r '.total_count' <<<"${checks}")
 case "${verdict}" in

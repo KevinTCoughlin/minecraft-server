@@ -38,11 +38,24 @@ TASKS_LOG="${MC_DATA}/plugins/Chunky/tasks.log"
 LATEST_LOG="${MC_DATA}/logs/latest.log"
 
 rcon() { "${MC_BIN}/mc-rcon" "$@"; }
+iso_now() { date -u '+%Y-%m-%dT%H:%M:%SZ'; }
 
 # True if tasks.log has a line like: completed world=minecraft:overworld ...
 tasks_log_has() {
-    local pat=$1
-    [[ -f "${TASKS_LOG}" ]] && grep -qE "${pat}" "${TASKS_LOG}"
+    local event=$1 world=$2
+    [[ -f "${TASKS_LOG}" ]] || return 1
+    awk -v ev="$event" -v target="world=${world}" '
+        {
+            sub(/\r$/, "")
+            for (i = 1; i < NF; i++) {
+                if ($i == ev && $(i + 1) == target) {
+                    found = 1
+                    exit
+                }
+            }
+        }
+        END { exit !found }
+    ' "${TASKS_LOG}"
 }
 
 # Persist a marker the first time we observe completion in tasks.log or latest.log.
@@ -51,12 +64,12 @@ mark_if_completed() {
     if [[ -f "${marker}" ]]; then
         return 0
     fi
-    if tasks_log_has "completed world=${world}( |$)"; then
-        date -Is > "${marker}"
+    if tasks_log_has completed "${world}"; then
+        iso_now > "${marker}"
         return 0
     fi
     if [[ -f "${LATEST_LOG}" ]] && grep -qF "Task finished for ${world}" "${LATEST_LOG}"; then
-        date -Is > "${marker}"
+        iso_now > "${marker}"
         return 0
     fi
     return 1
@@ -64,7 +77,7 @@ mark_if_completed() {
 
 nether_was_started() {
     [[ -f "${STATE_DIR}/nether-started" ]] && return 0
-    tasks_log_has "(started|completed) world=${NETHER}( |$)"
+    tasks_log_has started "${NETHER}" || tasks_log_has completed "${NETHER}"
 }
 
 if ! mc_running; then
@@ -84,19 +97,20 @@ fi
 # Once both worlds are done, stay quiet even if someone is online.
 if mark_if_completed "${NETHER}" "${STATE_DIR}/nether-done"; then
     if [[ ! -f "${STATE_DIR}/pregen-done" ]]; then
-        date -Is > "${STATE_DIR}/pregen-done"
+        iso_now > "${STATE_DIR}/pregen-done"
         log "overworld and nether pregen complete; going quiet"
     fi
     exit 0
 fi
 
 # Unknown player count is treated as busy, same as the other mc-* jobs.
-if ! out=$("${MC_BIN}/mc-players" 2>/dev/null); then
-    log "player count unknown; pausing Chunky"
+if ! out=$("${MC_BIN}/mc-players" 2>/dev/null) \
+    || [[ ! "$out" =~ ^humans=(0|[1-9][0-9]*)$ ]]; then
+    log "player count unknown (${out:-no answer}); pausing Chunky"
     rcon chunky pause >/dev/null 2>&1 || true
     exit 0
 fi
-n=${out#humans=}
+n="${BASH_REMATCH[1]}"
 
 maintenance=0
 if [[ -e "${MC_LOCK}" ]]; then
@@ -127,7 +141,7 @@ log "continue (humans=0): ${msg:-ok}"
 
 if nether_was_started; then
     if [[ ! -f "${STATE_DIR}/nether-started" ]]; then
-        date -Is > "${STATE_DIR}/nether-started"
+        iso_now > "${STATE_DIR}/nether-started"
         log "nether task already present in tasks.log; not starting another"
     fi
     exit 0
@@ -139,15 +153,18 @@ fi
 
 log "overworld finished; starting nether ${NETHER_SHAPE} radius ${NETHER_RADIUS} at spawn"
 outf="${STATE_DIR}/nether-start.out"
-{
-    rcon chunky world "${NETHER}"
-    rcon chunky shape "${NETHER_SHAPE}"
-    rcon chunky spawn
-    rcon chunky radius "${NETHER_RADIUS}"
-    rcon chunky start
-} >"${outf}" 2>&1 || true
-if grep -qiE 'started|running|task' "${outf}"; then
-    date -Is > "${STATE_DIR}/nether-started"
+start_ok=0
+if {
+    rcon chunky world "${NETHER}" \
+        && rcon chunky shape "${NETHER_SHAPE}" \
+        && rcon chunky spawn \
+        && rcon chunky radius "${NETHER_RADIUS}" \
+        && rcon chunky start
+} >"${outf}" 2>&1; then
+    start_ok=1
+fi
+if ((start_ok)) && grep -qiE 'task (started|already started)|already running' "${outf}"; then
+    iso_now > "${STATE_DIR}/nether-started"
     log "nether pregen started: $(tr '\n' ' ' < "${outf}")"
 else
     log "nether start did not confirm; will retry next tick: $(tr '\n' ' ' < "${outf}")"

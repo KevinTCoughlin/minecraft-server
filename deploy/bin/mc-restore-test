@@ -13,8 +13,17 @@ STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/mc-restore-test"
 mkdir -p "${STATE}"
 log() { printf '%s %s\n' "$(date '+%F %T %Z')" "$*"; }
 
-# shellcheck disable=SC2012 # newest archive by mtime; names are timestamped
-latest=$(ls -1t "${BACKUPS}"/daily-*.tar.zst "${BACKUPS}"/pre-update-*.tar.zst 2>/dev/null | head -1 || true)
+latest=""
+newest_mtime=-1
+shopt -s nullglob
+for candidate in "${BACKUPS}"/daily-*.tar.zst "${BACKUPS}"/pre-update-*.tar.zst; do
+    mtime=$(stat -c %Y "${candidate}")
+    if ((mtime > newest_mtime)); then
+        newest_mtime=$mtime
+        latest=$candidate
+    fi
+done
+shopt -u nullglob
 [[ -n "${latest}" ]] || { log "FAIL: no backup in ${BACKUPS}"; echo "FAIL no-backup $(date -Is)" > "${STATE}/last"; exit 1; }
 scratch=$(mktemp -d "${TMPDIR:-/var/tmp}/mc-restore-test.XXXXXX")
 trap 'rm -rf "${scratch}"' EXIT
@@ -23,8 +32,9 @@ fail() { log "FAIL: $*"; echo "FAIL $(basename "${latest}") $(date -Is) $*" > "$
 log "testing ${latest} ($(du -h "${latest}" | cut -f1), $(( ($(date +%s) - $(stat -c %Y "${latest}")) / 3600 ))h old)"
 zstd -tq "${latest}" || fail "zstd integrity"
 tar --zstd -xf "${latest}" -C "${scratch}" || fail "extract"
-level=$(sed -n 's/^level-name=//p' "${scratch}/server.properties" 2>/dev/null || true)
+level=$(sed -n '/^level-name=/{s///;p;q;}' "${scratch}/server.properties" 2>/dev/null | tr -d '\r' || true)
 [[ -n "${level}" ]] || fail "server.properties missing or has no level-name"
+[[ "${level}" != "." && "${level}" != ".." && "${level}" != */* ]] || fail "unsafe level-name: ${level}"
 ldir="${scratch}/${level}"; [[ -d "${ldir}" ]] || ldir="${scratch}/worlds/${level}"   # dad keeps worlds under worlds/
 [[ -s "${ldir}/level.dat" ]] || fail "${level}/level.dat missing"
 gzip -tq "${ldir}/level.dat" || fail "level.dat is not valid gzip NBT"

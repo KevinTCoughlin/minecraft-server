@@ -136,6 +136,33 @@ out="$(run_reboot --dry-run)"
 grep -q 'no reboot required' <<<"$out" || fail "missing reboot-required file should skip: ${out}"
 [[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran when no reboot was required"
 
+# --help/-h must print usage without rebooting, and unknown flags (like a
+# --dryrun typo) must exit 2 instead of falling through to a real reboot.
+for help_arg in --help -h; do
+    rc=0
+    out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+        run_reboot "$help_arg" 2>&1)" || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "mc-reboot-if-idle ${help_arg} exited ${rc}: ${out}"
+    grep -F -q 'mc-reboot-if-idle' <<<"$out" || fail "mc-reboot-if-idle ${help_arg} missing usage: ${out}"
+    if grep -F -q 'set -euo pipefail' <<<"$out"; then
+        fail "mc-reboot-if-idle ${help_arg} leaked script code into usage: ${out}"
+    fi
+    [[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle ${help_arg} invoked the reboot command"
+done
+for bad_arg in --dryrun -n --bogus; do
+    rc=0
+    out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+        run_reboot "$bad_arg" 2>&1)" || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "mc-reboot-if-idle ${bad_arg} exited ${rc} (expected 2): ${out}"
+    grep -F -q 'unknown argument' <<<"$out" || fail "mc-reboot-if-idle ${bad_arg} missing error: ${out}"
+    [[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle ${bad_arg} invoked the reboot command"
+done
+rc=0
+out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
+    run_reboot --dry-run --bogus 2>&1)" || rc=$?
+[[ "$rc" -eq 2 ]] || fail "mc-reboot-if-idle --dry-run --bogus exited ${rc} (expected 2): ${out}"
+[[ ! -s "$REBOOT_LOG" ]] || fail "mc-reboot-if-idle --dry-run --bogus invoked the reboot command"
+
 out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-empty" \
     run_reboot --dry-run)"
 grep -F -q 'would reboot (dry run)' <<<"$out" || fail "idle host should dry-run reboot: ${out}"
@@ -148,6 +175,22 @@ grep -F -q 'not rebooting' <<<"$out" || fail "online players should block reboot
 out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" MC_PLAYERS="$PLAYERS" \
     MC_RCON="${WORK}/rcon-bad" MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
 grep -F -q 'player count unknown' <<<"$out" || fail "unknown player count should block reboot: ${out}"
+
+# Malformed, empty, missing-prefix, or leading-zero (octal) stdout from mc-players
+# must fail closed without rebooting or crashing.
+cat > "${WORK}/players-custom" <<'EOF'
+#!/bin/bash
+printf '%s' "${FAKE_PLAYERS_OUT:-}"
+EOF
+chmod 755 "${WORK}/players-custom"
+for bad_players in "" $'0\n' $'humans=unknown\n' $'humans=08\n'; do
+    rc=0
+    out="$(FAKE_PLAYERS_OUT="$bad_players" MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" \
+        MC_PLAYERS="${WORK}/players-custom" MC_WHO_CMD="${WORK}/who-empty" run_reboot 2>&1)" || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "mc-reboot-if-idle crashed (rc=${rc}) on '${bad_players}': ${out}"
+    grep -F -q 'player count unknown' <<<"$out" || fail "malformed player output '${bad_players}' should block reboot: ${out}"
+    [[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran for malformed player output '${bad_players}'"
+done
 
 out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-busy" \
     run_reboot --dry-run)"
@@ -288,6 +331,18 @@ printf '\nPort 2222\n' >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
 if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
     fail "an SSH port change was accepted"
 fi
+for bad_line in \
+    "permitrootlogin no" \
+    "PasswordAuthentication=yes" \
+    "port 2222" \
+    "Port=2222"
+do
+    cp -a "${ROOT_DIR}/ops/hardening/." "$bad_dir/"
+    printf '\n%s\n' "$bad_line" >> "${bad_dir}/sshd-01-hardening-pass2.conf.in"
+    if HARDEN_SRC_DIR="$bad_dir" "$ROOT_DIR/ops/harden-extra.sh" --dry-run >/dev/null 2>&1; then
+        fail "sshd guard accepted: ${bad_line}"
+    fi
+done
 
 grep -q 'OFFSITE_DAILY_KEEP:-7' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"
 grep -q 'OFFSITE_WEEKLY_KEEP:-4' "${ROOT_DIR}/ops/offsite/bin/mc-offsite"
@@ -351,6 +406,45 @@ chmod 755 "${WORK}/ssh"
 check_out="$(PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
     OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" run_offsite --check)"
 grep -q 'check ok (ssh)' <<<"$check_out" || fail "ssh check failed: ${check_out}"
+
+# Reject leading-zero (octal) and non-numeric retention, age, and R2 cap values
+# before any remote call or arithmetic evaluation.
+for bad_weekly in 08 010 -1 abc; do
+    if PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+        OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+        OFFSITE_WEEKLY_KEEP="$bad_weekly" run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_WEEKLY_KEEP=${bad_weekly}"
+    fi
+done
+for bad_age in 08 010 -1 abc; do
+    if PATH="${WORK}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+        OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+        OFFSITE_MAX_AGE_H="$bad_age" run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_MAX_AGE_H=${bad_age}"
+    fi
+done
+
+cat > "${WORK}/rclone-check" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod 755 "${WORK}/rclone-check"
+mkdir -p "${WORK}/rclone-bin"
+ln -sf "${WORK}/rclone-check" "${WORK}/rclone-bin/rclone"
+if ! command -v jq >/dev/null 2>&1; then
+    ln -sf "${WORK}/rclone-check" "${WORK}/rclone-bin/jq"
+fi
+for bad_max_gb in 08 010 -1 abc; do
+    if PATH="${WORK}/rclone-bin:${PATH}" OFFSITE_TARGET=r2 \
+        OFFSITE_RCLONE_REMOTE="fake:bucket" OFFSITE_MAX_GB="$bad_max_gb" \
+        run_offsite --check >/dev/null 2>&1; then
+        fail "mc-offsite accepted invalid OFFSITE_MAX_GB=${bad_max_gb}"
+    fi
+done
+# Canonical 0 remains valid for weekly retention, max age, and R2 cap.
+PATH="${WORK}/rclone-bin:${PATH}" OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="fake:bucket" \
+    OFFSITE_WEEKLY_KEEP=0 OFFSITE_MAX_AGE_H=0 OFFSITE_MAX_GB=0 \
+    run_offsite --check >/dev/null || fail "mc-offsite rejected valid 0 config values"
 
 # Receiver rejects a bad archive name before it reads a body.
 recv_dir="${WORK}/recv"

@@ -134,6 +134,56 @@ fi
 leaked=$(find "${CASE3}/server" -maxdepth 1 -name '.map-install-*')
 [[ -z "${leaked}" ]] || fail "temp dir leaked after early exit: ${leaked}"
 
+# 4. Every configured download URL must be properly percent-encoded (no raw
+#    whitespace) so real curl does not reject it with exit code 3.
+CASE4="${WORK}/case4"
+stage_repo "${CASE4}"
+STUB4="${WORK}/stub4"
+mkdir -p "${STUB4}"
+REAL_CURL="$(command -v curl)"
+URL_LOG="${WORK}/case4-urls.txt"
+: > "${URL_LOG}"
+cat > "${STUB4}/curl" <<EOF
+#!/usr/bin/env bash
+out=""
+url=""
+while [[ \$# -gt 0 ]]; do
+    case "\$1" in
+        -o) out="\$2"; shift 2 ;;
+        -*) shift ;;
+        *) url="\$1"; shift ;;
+    esac
+done
+printf '%s\n' "\$url" >> "${URL_LOG}"
+if [[ "\$url" == *[[:space:]]* ]]; then
+    echo "curl: (3) URL rejected: Malformed input to a URL function" >&2
+    exit 3
+fi
+# Also verify real libcurl's URL parser accepts the path without network I/O.
+path="\${url#https://hielkemaps.com}"
+rc=0
+"${REAL_CURL}" -sS "file:///nonexistent\${path}" >/dev/null 2>&1 || rc=\$?
+if [[ "\$rc" -eq 3 ]]; then
+    echo "curl: (3) URL rejected by libcurl: \$url" >&2
+    exit 3
+fi
+cp "${FIXTURE_ZIP}" "\$out"
+EOF
+cat > "${STUB4}/tmux" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+chmod 755 "${STUB4}/curl" "${STUB4}/tmux"
+
+out4=""
+if ! out4=$(PATH="${STUB4}:${PATH}" "${CASE4}/scripts/setup-parkour-maps.sh" 2>&1); then
+    fail "setup-parkour-maps failed with URL-validating curl: ${out4}"
+fi
+grep -Fq "Setup complete: 5 installed, 0 skipped" <<<"${out4}" \
+    || fail "expected all 5 maps to install with valid URLs, got: ${out4}"
+url_count=$(wc -l < "${URL_LOG}" | tr -d ' ')
+[[ "${url_count}" -eq 5 ]] || fail "expected 5 URLs logged, got ${url_count}"
+
 if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s bash "${SCRIPT}" "${BASH_SOURCE[0]}"
 fi

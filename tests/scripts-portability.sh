@@ -34,6 +34,22 @@ latest_backup=$(ls -1t "$BACKUP_DIR"/minecraft-backup-*.tar.gz | head -1)
 tar -tzf "$latest_backup" | grep -q '^parkour/level.dat$'
 tar -tzf "$latest_backup" | grep -q '^world/level.dat$'
 
+# Relative BACKUP_DIR and SERVER_DIR must resolve against the caller's cwd,
+# not against SERVER_DIR after backup.sh changes into it.
+REL_BACKUP_DIR="${WORK_DIR}/rel-backups"
+mkdir -p "$REL_BACKUP_DIR"
+tar -czf "${REL_BACKUP_DIR}/minecraft-backup-20000101-000001.tar.gz" -C "$SERVER_DIR" world
+sleep 1
+(
+    cd "$WORK_DIR"
+    SERVER_DIR="server" BACKUP_DIR="rel-backups" MAX_BACKUPS=1 \
+        "$ROOT_DIR/scripts/backup.sh"
+)
+rel_backup_count=$(find "$REL_BACKUP_DIR" -type f -name 'minecraft-backup-*.tar.gz' | wc -l | tr -d ' ')
+[[ "$rel_backup_count" == "1" ]]
+[[ ! -e "${REL_BACKUP_DIR}/minecraft-backup-20000101-000001.tar.gz" ]]
+[[ ! -e "${SERVER_DIR}/rel-backups" ]]
+
 SERVER_DIR="$SERVER_DIR" "$ROOT_DIR/scripts/update-paper.sh" --help >/dev/null
 
 if grep -Eq 'mapfile|find .*(-printf|-maxdepth|-mindepth)|sort -V' \
@@ -218,7 +234,21 @@ out=$(ALLOW_UNSTABLE=true update_paper_stubbed --version 26.4)
 expect_output "$out" "Latest build: 64"
 [[ "$(<"$UPDATE_DIR/.paper-version")" == "26.3-270" ]]
 
+# Version matching must be literal, not regex or grep options.
+for bad_ver in '26..' '.*' '-e'; do
+    out=$(update_paper_stubbed --version "$bad_ver")
+    expect_output "$out" "Version ${bad_ver} not found"
+    reject_output "$out" "Finding latest build"
+done
+
+# Missing argument to --version must fail cleanly instead of unbound variable.
+out=$(update_paper_stubbed --version)
+expect_output "$out" "--version requires a value"
+reject_output "$out" "unbound variable"
+
 "$ROOT_DIR/tests/jvm-opts.sh"
 "$ROOT_DIR/tests/compact-headers.sh"
 "$ROOT_DIR/tests/start-script.sh"
+"$ROOT_DIR/tests/setup-script.sh"
+"$ROOT_DIR/tests/deploy-script.sh"
 echo "Script portability checks passed"

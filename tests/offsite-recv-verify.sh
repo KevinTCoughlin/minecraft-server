@@ -129,6 +129,65 @@ fi
 grep -Fq "no level.dat in listing" <<<"${bad_out}" \
     || fail "expected missing level.dat error, got: ${bad_out}"
 
+# 2b. put must reject leading-zero sizes so bash octal arithmetic cannot
+#     diverge from head -c decimal parsing and bypass quota/size limits.
+DUMMY_SHA="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+for bad_size in 0 08 0100 037777777777; do
+    if put_out=$(PATH="${SHIM_BIN}:${PATH}" MC_OFFSITE_RECV_CONF="${CONF}" \
+        "${RECV}" put "daily-20261206-140000.tar.zst" "${bad_size}" "${DUMMY_SHA}" </dev/null 2>&1); then
+        fail "put accepted non-canonical size ${bad_size}: ${put_out}"
+    fi
+    grep -Fq "ERR bad size or sha256" <<<"${put_out}" \
+        || fail "expected 'ERR bad size or sha256' for size=${bad_size}, got: ${put_out}"
+done
+
+# 2c. verify (extract path) must reject path-traversal level-name values in
+#     server.properties and accept CRLF-terminated level-name lines.
+LARGE_DF_BIN="${WORK}/large-df-bin"
+mkdir -p "${LARGE_DF_BIN}"
+cat > "${LARGE_DF_BIN}/df" <<'EOF'
+#!/usr/bin/env bash
+printf 'Avail\n107374182400\n'
+EOF
+chmod 755 "${LARGE_DF_BIN}/df"
+
+# Place a valid world outside scratch to ensure traversal cannot validate it.
+mkdir -p "${RECV_DIR}/outside-world/region"
+printf 'fake' | gzip -c > "${RECV_DIR}/outside-world/level.dat"
+printf 'region-data' > "${RECV_DIR}/outside-world/region/r.0.0.mca"
+
+TRAV_PAYLOAD="${WORK}/trav-payload"
+mkdir -p "${TRAV_PAYLOAD}"
+printf 'level-name=../outside-world\n' > "${TRAV_PAYLOAD}/server.properties"
+TRAV_NAME="daily-20261206-150000.tar.zst"
+TRAV_ARCHIVE="${RECV_DIR}/daily/${TRAV_NAME}"
+tar -C "${TRAV_PAYLOAD}" --zstd -cf "${TRAV_ARCHIVE}" ./server.properties
+printf '%s  %s\n' "$(sha256_of "${TRAV_ARCHIVE}")" "${TRAV_NAME}" > "${TRAV_ARCHIVE}.sha256"
+
+if trav_out=$(PATH="${LARGE_DF_BIN}:${SHIM_BIN}:${PATH}" MC_OFFSITE_RECV_CONF="${CONF}" \
+    "${RECV}" verify "${TRAV_NAME}" 2>&1); then
+    fail "verify accepted path-traversal level-name: ${trav_out}"
+fi
+grep -Fq "unsafe level-name" <<<"${trav_out}" \
+    || fail "expected unsafe level-name rejection, got: ${trav_out}"
+
+CRLF_PAYLOAD="${WORK}/crlf-payload"
+mkdir -p "${CRLF_PAYLOAD}/world/region"
+printf 'level-name=world\r\n' > "${CRLF_PAYLOAD}/server.properties"
+printf 'fake' | gzip -c > "${CRLF_PAYLOAD}/world/level.dat"
+printf 'region-data' > "${CRLF_PAYLOAD}/world/region/r.0.0.mca"
+CRLF_NAME="daily-20261206-160000.tar.zst"
+CRLF_ARCHIVE="${RECV_DIR}/daily/${CRLF_NAME}"
+tar -C "${CRLF_PAYLOAD}" --zstd -cf "${CRLF_ARCHIVE}" ./server.properties ./world
+printf '%s  %s\n' "$(sha256_of "${CRLF_ARCHIVE}")" "${CRLF_NAME}" > "${CRLF_ARCHIVE}.sha256"
+
+if ! crlf_out=$(PATH="${LARGE_DF_BIN}:${SHIM_BIN}:${PATH}" MC_OFFSITE_RECV_CONF="${CONF}" \
+    "${RECV}" verify "${CRLF_NAME}" 2>&1); then
+    fail "verify rejected CRLF level-name: ${crlf_out}"
+fi
+grep -Fq "OK ${CRLF_NAME} restored to scratch: level=world " <<<"${crlf_out}" \
+    || fail "expected CRLF restore OK, got: ${crlf_out}"
+
 # 3. ShellCheck must pass cleanly (including SC2337 pipefail/grep -q checks) on
 #    the fixed ops scripts.
 if command -v shellcheck >/dev/null 2>&1; then

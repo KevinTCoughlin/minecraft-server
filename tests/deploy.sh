@@ -46,9 +46,15 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 
 "${ROOT_DIR}/tests/image-prune.sh"
+"${ROOT_DIR}/tests/image-prune-keys.sh"
 "${ROOT_DIR}/tests/backup.sh"
+"${ROOT_DIR}/tests/restore-test.sh"
+"${ROOT_DIR}/tests/idle-player-count.sh"
+"${ROOT_DIR}/tests/chunky-idle.sh"
 "${ROOT_DIR}/tests/server-update-tags.sh"
 "${ROOT_DIR}/tests/server-update-rollback.sh"
+"${ROOT_DIR}/tests/server-update-checks.sh"
+"${ROOT_DIR}/tests/plugin-update.sh"
 
 lib="${ROOT_DIR}/ops/offsite/bin/mc-lib.sh"
 [[ -L "$lib" ]] || fail "ops/offsite/bin/mc-lib.sh should be a symlink to the deploy library"

@@ -529,4 +529,35 @@ grep -q 'Verdict: ACCEPT' "$TMP/measure.out" || fail "stdout did not include the
 
 "$MEASURE" --help >/dev/null
 
+# Early-access Java versions ("25-ea") and leading-zero decimal flags (08, 09)
+# must be accepted without rejecting EA suffixes or crashing on octal parsing.
+STUB_JAVA_EA="$TMP/java-ea-stub"
+sed 's/openjdk version "25.0.0" test/openjdk version "25-ea" 2025-09-16/' "$STUB_JAVA" > "$STUB_JAVA_EA"
+chmod +x "$STUB_JAVA_EA"
+EA_RECORD="$TMP/ea-record"
+mkdir -p "$EA_RECORD"
+EA_WORK="$TMP/ea-work"
+env \
+    SERVER_DIR="$SERVER_EMPTY" \
+    JAVA_CMD="$STUB_JAVA_EA" \
+    JCMD_CMD="$STUB_JCMD" \
+    STUB_RECORD="$EA_RECORD" \
+    SOURCE_PHYS="$TMP/src" \
+    "$MEASURE" measure \
+    --world "$TMP/src" \
+    --work-dir "$EA_WORK" \
+    --paper-jar "$JAR" \
+    --warmup 01 --soak 01 --sample-interval 030 \
+    --view-distance 08 --simulation-distance 09 \
+    --port 025568 --startup-timeout 015 --shutdown-timeout 010 \
+    --min-ram 512M --max-ram 512M \
+    >"$TMP/ea-measure.out" 2>"$TMP/ea-measure.err" || {
+        cat "$TMP/ea-measure.out" "$TMP/ea-measure.err" >&2
+        fail "EA Java / leading-zero flags run failed"
+    }
+[[ "$(tr -d '[:space:]' < "$EA_WORK/verdict.txt")" == "ACCEPT" ]] || fail "EA Java / leading-zero flags verdict was not ACCEPT"
+grep -q '^VIEW_DISTANCE=8$' "$EA_WORK/run.env" || fail "VIEW_DISTANCE=08 was not normalized to decimal 8"
+grep -q '^SIMULATION_DISTANCE=9$' "$EA_WORK/run.env" || fail "SIMULATION_DISTANCE=09 was not normalized to decimal 9"
+grep -q '^SERVER_PORT=25568$' "$EA_WORK/run.env" || fail "SERVER_PORT=025568 was not normalized to decimal 25568"
+
 echo "Compact object header harness checks passed"

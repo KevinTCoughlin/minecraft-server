@@ -187,7 +187,7 @@ require_int() {
     local name="$1"
     local value="$2"
     local min="$3"
-    if [[ ! "$value" =~ ^[0-9]+$ ]] || [[ "$value" -lt "$min" ]]; then
+    if [[ ! "$value" =~ ^[0-9]+$ ]] || (( 10#$value < min )); then
         die "${name} must be an integer >= ${min} (got ${value})"
     fi
 }
@@ -786,9 +786,13 @@ server_is_running() {
 }
 
 java_major_version() {
-    local raw="" major=""
+    local raw="" ver="" major=""
     raw=$("$JAVA_CMD" -version 2>&1 | head -n 1 || true)
-    major=$(printf '%s\n' "$raw" | cut -d'"' -f2 | cut -d. -f1)
+    if [[ "$raw" == *\"*\"* ]]; then
+        ver=${raw#*\"}
+        ver=${ver%%\"*}
+        major=$(printf '%s\n' "$ver" | grep -oE '^[0-9]+' || true)
+    fi
     printf '%s\n' "$major"
 }
 
@@ -1205,6 +1209,14 @@ cmd_measure() {
     require_int port "$port" 1
     require_int startup_timeout "$startup_timeout" 1
     require_int shutdown_timeout "$shutdown_timeout" 1
+    warmup=$((10#$warmup))
+    soak=$((10#$soak))
+    sample_interval=$((10#$sample_interval))
+    view=$((10#$view))
+    simulation=$((10#$simulation))
+    port=$((10#$port))
+    startup_timeout=$((10#$startup_timeout))
+    shutdown_timeout=$((10#$shutdown_timeout))
     if [[ "$port" -gt 65535 || "$view" -gt 32 || "$simulation" -gt 32 ]]; then
         die "port must be <= 65535 and view/simulation distance must be <= 32"
     fi

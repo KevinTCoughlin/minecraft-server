@@ -118,6 +118,10 @@ USER_AGENT="minecraft-server-update/1.0 (https://github.com/KevinTCoughlin/minec
 while [[ $# -gt 0 ]]; do
     case $1 in
         --version|-v)
+            if [[ $# -lt 2 ]]; then
+                log_error "--version requires a value"
+                exit 1
+            fi
             MC_VERSION="$2"
             shift 2
             ;;
@@ -205,7 +209,7 @@ fi
 log_info "Fetching PaperMC build for Minecraft ${MC_VERSION}..."
 
 # Verify version exists
-if ! grep -qx "${MC_VERSION}" <<< "$ALL_VERSIONS"; then
+if ! grep -Fqx -- "${MC_VERSION}" <<< "$ALL_VERSIONS"; then
     log_error "Version ${MC_VERSION} not found. Available versions:"
     tail -10 <<< "$ALL_VERSIONS"
     exit 1
