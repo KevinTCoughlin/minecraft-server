@@ -49,6 +49,10 @@ assert_match rp-engine-0.3.8.jar rp-engine-0.3.8.jar
 assert_match RPE-paintball RPE-paintball-0.5.2.jar
 assert_match RPEPaintball RPE-paintball-0.5.2.jar
 assert_match rpe-paintball-0.5.2 RPE-paintball-0.5.2.jar
+assert_match blackjack blackjack-plugin-1.0.0-1.jar
+assert_match blackjack blackjack-plugin-1.0.0-rc-2.jar
+assert_match RPE-paintball RPE-paintball-0.5.2-20261201.jar
+assert_nomatch my my-2d-game.v1.jar
 assert_nomatch DeathBanPro blackjack-plugin-1.0.0.jar
 assert_nomatch fart blackjack-plugin-1.0.0.jar
 assert_nomatch plugin blackjack-plugin-1.0.0.jar
@@ -334,6 +338,18 @@ PY
     if grep -F -q "no bundled plugin matches 'WeirdName'" "$work/stderr"; then
         dump_case "$work"
         fail "plugin.yml name was reported as unknown"
+    fi
+    # Quoted plugin.yml name with trailing whitespace and CRLF must still trim cleanly.
+    printf 'name: "XY"   \r\nversion: 1.0.0\r\nmain: example.Main\r\n' > "${work}/zip/plugin.yml"
+    python3 - "$home/plugins/short-quoted-1.0.0.jar" "${work}/zip/plugin.yml" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as jar:
+    jar.write(sys.argv[2], "plugin.yml")
+PY
+    yml_name="$(bundled_plugin_yml_name "$home/plugins/short-quoted-1.0.0.jar")"
+    [[ "$yml_name" == "XY" ]] || fail "expected trimmed plugin.yml name XY, got '${yml_name}'"
+    if ! plugin_jar_matches_token "XY" "$home/plugins/short-quoted-1.0.0.jar"; then
+        fail "quoted plugin.yml name with trailing whitespace did not match token XY"
     fi
     echo "ok plugin.yml name"
 else

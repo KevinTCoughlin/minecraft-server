@@ -36,20 +36,24 @@ disabled_plugins_base() {
     printf '%s\n' "$name"
 }
 
-# Drop a trailing dotted version (-1.0.0, -0.5.2, -1.0.0-SNAPSHOT).
+# Drop a trailing dotted version (-1.0.0, -0.5.2, -1.0.0-SNAPSHOT, -1.0.0-rc-1).
 disabled_plugins_stem() {
     local base="$1"
-    local stripped suffix
-    stripped="${base%-[0-9]*}"
-    if [[ "$stripped" == "$base" ]]; then
-        printf '%s\n' "$base"
-        return 0
-    fi
-    suffix="${base#"$stripped"}"
-    case "$suffix" in
-        -[0-9]*.[0-9]*) printf '%s\n' "$stripped" ;;
-        *) printf '%s\n' "$base" ;;
-    esac
+    local cur="$base"
+    local candidate suffix
+    while true; do
+        candidate="${cur%-[0-9]*}"
+        if [[ "$candidate" == "$cur" ]]; then
+            printf '%s\n' "$base"
+            return 0
+        fi
+        suffix="${base#"$candidate"}"
+        if [[ "$suffix" =~ ^-[0-9]+\.[0-9]+ ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+        cur="$candidate"
+    done
 }
 
 disabled_plugins_tokens() {
@@ -96,6 +100,7 @@ plugin_token_matches() {
 # is not installed. Plain-text stand-ins in the shell tests take this path.
 bundled_plugin_yml_name() {
     local jar="$1"
+    local yml_text=""
     local line=""
 
     if [[ ! -f "$jar" || -L "$jar" ]]; then
@@ -106,12 +111,18 @@ bundled_plugin_yml_name() {
         printf '\n'
         return 0
     fi
-    line=$(unzip -p "$jar" plugin.yml 2>/dev/null | sed -n 's/^name:[[:space:]]*//p' | head -n 1 || true)
+    yml_text=$(unzip -p "$jar" plugin.yml 2>/dev/null || true)
+    line=$(sed -n '/^name:[[:space:]]*/{s///;p;q;}' <<<"$yml_text" || true)
     line=${line%%$'\r'}
-    line=${line#\"}
-    line=${line%\"}
-    line=${line#\'}
-    line=${line%\'}
+    line=${line%"${line##*[![:space:]]}"}
+    if [[ "$line" == \"*\" && ${#line} -ge 2 ]]; then
+        line=${line#\"}
+        line=${line%\"}
+    elif [[ "$line" == \'*\' && ${#line} -ge 2 ]]; then
+        line=${line#\'}
+        line=${line%\'}
+    fi
+    line=${line#"${line%%[![:space:]]*}"}
     line=${line%"${line##*[![:space:]]}"}
     printf '%s\n' "$line"
 }
