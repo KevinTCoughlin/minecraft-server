@@ -56,25 +56,37 @@ if ! command -v java &>/dev/null; then
     exit 1
 fi
 
-JAVA_VERSION_STR=$(java -version 2>&1 | head -1 | cut -d'"' -f2)
-# Extract leading numeric major version (e.g., "25" from "25.0.1")
-JAVA_VER=$(echo "$JAVA_VERSION_STR" | grep -oE '^[0-9]+')
-JAVA_VENDOR=$(java -version 2>&1 | grep -i "runtime" || echo "")
+JAVA_OUTPUT=$(java -version 2>&1 || true)
+JAVA_VERSION_LINE=$(grep -m1 'version "' <<< "$JAVA_OUTPUT" || true)
+if [[ -n "$JAVA_VERSION_LINE" ]]; then
+    JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
+else
+    JAVA_VERSION_STR=$(head -n1 <<< "$JAVA_OUTPUT")
+fi
+# Extract leading numeric major version (e.g., "25" from "25.0.1" or "25-ea", "8" from "1.8.0_402")
+if [[ "$JAVA_VERSION_STR" =~ ^1\.([0-9]+) ]]; then
+    JAVA_VER="${BASH_REMATCH[1]}"
+elif [[ "$JAVA_VERSION_STR" =~ ^([0-9]+) ]]; then
+    JAVA_VER="${BASH_REMATCH[1]}"
+else
+    JAVA_VER=""
+fi
+JAVA_VENDOR=$(grep -i "runtime" <<< "$JAVA_OUTPUT" || true)
 
 if [[ -z "$JAVA_VER" ]]; then
-    log_error "Unable to determine Java major version from: $JAVA_VERSION_STR"
+    log_error "Unable to determine Java major version from: ${JAVA_VERSION_STR:-unknown}"
     echo "  Please ensure Java ${REQUIRED_JAVA}+ is installed."
     exit 1
 fi
 
-if [[ "$JAVA_VER" -lt "$REQUIRED_JAVA" ]]; then
+if [[ $((10#$JAVA_VER)) -lt "$REQUIRED_JAVA" ]]; then
     log_error "Java ${REQUIRED_JAVA}+ required (found Java $JAVA_VER)"
     echo "  Please upgrade to Eclipse Temurin ${REQUIRED_JAVA}: https://adoptium.net/"
     exit 1
 fi
 
 log_info "Java $JAVA_VER detected"
-if echo "$JAVA_VENDOR" | grep -qi "temurin\|eclipse"; then
+if grep -qiE "temurin|eclipse" <<< "$JAVA_VENDOR"; then
     log_info "Using Eclipse Temurin ✨"
 else
     log_warn "Detected non-Temurin JVM. Eclipse Temurin is recommended."
