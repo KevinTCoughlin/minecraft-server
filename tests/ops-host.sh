@@ -120,6 +120,22 @@ out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" MC_PLAYERS="$PLAYERS" \
     MC_RCON="${WORK}/rcon-bad" MC_WHO_CMD="${WORK}/who-empty" run_reboot --dry-run)"
 grep -F -q 'player count unknown' <<<"$out" || fail "unknown player count should block reboot: ${out}"
 
+# Malformed, empty, missing-prefix, or leading-zero (octal) stdout from mc-players
+# must fail closed without rebooting or crashing.
+cat > "${WORK}/players-custom" <<'EOF'
+#!/bin/bash
+printf '%s' "${FAKE_PLAYERS_OUT:-}"
+EOF
+chmod 755 "${WORK}/players-custom"
+for bad_players in "" $'0\n' $'humans=unknown\n' $'humans=08\n'; do
+    rc=0
+    out="$(FAKE_PLAYERS_OUT="$bad_players" MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-up" \
+        MC_PLAYERS="${WORK}/players-custom" MC_WHO_CMD="${WORK}/who-empty" run_reboot 2>&1)" || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "mc-reboot-if-idle crashed (rc=${rc}) on '${bad_players}': ${out}"
+    grep -F -q 'player count unknown' <<<"$out" || fail "malformed player output '${bad_players}' should block reboot: ${out}"
+    [[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran for malformed player output '${bad_players}'"
+done
+
 out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-down" MC_WHO_CMD="${WORK}/who-busy" \
     run_reboot --dry-run)"
 grep -F -q 'interactive session' <<<"$out" || fail "a logged-in session should block reboot: ${out}"
