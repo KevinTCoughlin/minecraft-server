@@ -186,7 +186,8 @@ Paper and Geyser stay on `25565` and `19132`. Pack install and RAM notes
 are in that same document.
 
 Fill `~/.config/minecraft-bedrock/bedrock.env` before the first start.
-`ALLOW_LIST=true` with an empty `ALLOW_LIST_USERS` refuses every join.
+The Quadlet defaults `DIFFICULTY=peaceful`. `ALLOW_LIST=true` with an empty
+`ALLOW_LIST_USERS` refuses every join.
 Set `SERVER_PUBLIC_IP` or prefix `SERVER_UDP_PORTS` with the public IPv4
 when clients are not on the host network. Mode `0600`. Do not commit that
 file, gamertags, or XUIDs.

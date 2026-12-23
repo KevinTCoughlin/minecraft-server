@@ -77,6 +77,9 @@ grep -q '^PublishPort=19133:19133/tcp$' "$quadlet" || fail "bedrock Quadlet is m
 grep -q '^PublishPort=19133:19133/udp$' "$quadlet" || fail "bedrock Quadlet is missing 19133/udp"
 grep -q '^PublishPort=19140-19155:19140-19155/udp$' "$quadlet" || fail "bedrock Quadlet is missing the NetherNet UDP range"
 grep -q '^Environment=TRANSPORT=nethernet$' "$quadlet" || fail "bedrock Quadlet is not on NetherNet"
+grep -q '^Environment=DIFFICULTY=peaceful$' "$quadlet" || fail "bedrock Quadlet difficulty is not peaceful"
+grep -q '^DIFFICULTY=peaceful$' "${ROOT_DIR}/deploy/bedrock/bedrock.env.example" \
+    || fail "bedrock.env.example does not default DIFFICULTY to peaceful"
 grep -q '^EnvironmentFile=%h/.config/minecraft-bedrock/bedrock.env$' "$quadlet" \
     || fail "bedrock Quadlet does not load bedrock.env"
 grep -q '^PodmanArgs=--memory=768m --oom-score-adj=600$' "$quadlet" \

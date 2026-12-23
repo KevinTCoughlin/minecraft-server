@@ -36,6 +36,9 @@ Environment=CONTENT_LOG_FILE_ENABLED=true
 Environment=MAX_PLAYERS=6
 Environment=VIEW_DISTANCE=10
 Environment=TICK_DISTANCE=4
+# Peaceful keeps Pokémon add-on spawns and the day/night cycle, and turns
+# off vanilla nighttime hostiles. Override in bedrock.env if needed.
+Environment=DIFFICULTY=peaceful
 NoNewPrivileges=true
 # BDS saves on SIGTERM. 60s is the verified stop grace for this sidecar.
 StopTimeout=60

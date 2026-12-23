@@ -40,6 +40,15 @@ placeholder `<public_ip>` asks the image to look the address up at start.
 Those values stay in `~/.config/minecraft-bedrock/bedrock.env` mode `0600`.
 Do not commit gamertags, XUIDs, or a filled-in env file.
 
+## Difficulty
+
+`DIFFICULTY=peaceful` is the recommended default, including for Pokémon
+add-ons such as SERP Pokédrock. Peaceful turns off vanilla nighttime
+hostile mobs (zombies, skeletons, creepers, spiders, phantoms). Pokémon
+spawns stay active, and the day/night cycle still runs, so night spawns
+and evolutions still work. The Quadlet sets this value. `bedrock.env` can
+override it.
+
 ## Behavior packs and resource packs
 
 Do not commit `.mcaddon` or `.mcpack` files. Copy them onto the host, then
