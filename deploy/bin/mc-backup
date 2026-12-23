@@ -119,7 +119,7 @@ done
 if ((PRE_KEEP > 0)); then
     pre=()
     for f in "${MC_BACKUP_DIR}/pre-"*.tar.zst; do
-        if [[ "${f##*/}" =~ ^pre-([a-z0-9]+-)*[0-9]{8}-[0-9]{6}\.tar\.zst$ ]]; then
+        if [[ "${f##*/}" =~ ^pre-([a-z0-9-]*-)?[0-9]{8}-[0-9]{6}\.tar\.zst$ ]]; then
             pre+=("${f}")
         fi
     done
