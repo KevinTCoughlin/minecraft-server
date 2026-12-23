@@ -7,7 +7,9 @@
 #   mc-reboot-if-idle --dry-run   print the decision, never reboot
 #
 # A server that is not running is ignored. A server that runs but whose player
-# count cannot be read (RCON down) blocks the reboot. The timer window is
+# count cannot be read (RCON down) blocks the reboot. The Bedrock Dedicated
+# Server sidecar is checked the same way when its unit is active: send-command
+# list, and an unreadable count blocks the reboot. The timer window is
 # 02:15-03:15 America/Los_Angeles, after the apt-daily-upgrade drop-in at
 # 01:20 and before mc-backup (03:30), mc-offsite (03:45), and the 04:05-07:55
 # updater window. This script takes the shared maintenance lock and skips the
@@ -65,6 +67,28 @@ if "$AS" systemctl --user is-active --quiet minecraft-dev.service \
     fi
     if ((humans > 0)); then
         say "minecraft-dev: ${humans} player(s) online; not rebooting"
+        exit 0
+    fi
+fi
+BDS_UNIT="${MC_BDS_UNIT:-minecraft-bedrock.service}"
+if "$AS" systemctl --user is-active --quiet "${BDS_UNIT}"; then
+    if [[ -n "${MC_BDS_PLAYERS:-}" ]]; then
+        BDS_PLAYERS="${MC_BDS_PLAYERS}"
+    else
+        mc_home="$(getent passwd "$USER_NAME" 2>/dev/null | cut -d: -f6 || true)"
+        BDS_PLAYERS="${mc_home:-/home/mc}/.local/bin/mc-bds-players"
+    fi
+    if ! bds_out=$("$AS" "$BDS_PLAYERS" 2>&1); then
+        say "minecraft-bedrock: player count unknown (${bds_out}); not rebooting"
+        exit 0
+    fi
+    bds_humans=${bds_out#humans=}
+    if [[ ! "$bds_humans" =~ ^[0-9]+$ ]]; then
+        say "minecraft-bedrock: player count unknown (${bds_out}); not rebooting"
+        exit 0
+    fi
+    if ((bds_humans > 0)); then
+        say "minecraft-bedrock: ${bds_humans} player(s) online; not rebooting"
         exit 0
     fi
 fi

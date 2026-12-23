@@ -57,12 +57,39 @@ resolved="$(readlink -f "$lib")"
 
 git -C "$ROOT_DIR" check-ignore -q deploy/world/dev.env || fail "deploy/world/dev.env is not gitignored"
 git -C "$ROOT_DIR" check-ignore -q deploy/world/dad.env || fail "deploy/world/dad.env is not gitignored"
+git -C "$ROOT_DIR" check-ignore -q deploy/bedrock/bedrock.env || fail "deploy/bedrock/bedrock.env is not gitignored"
 if git -C "$ROOT_DIR" check-ignore -q deploy/world/dev.env.example; then
     fail "dev.env.example should stay tracked"
 fi
 if git -C "$ROOT_DIR" check-ignore -q deploy/world/dad.env.example; then
     fail "dad.env.example should stay tracked"
 fi
+if git -C "$ROOT_DIR" check-ignore -q deploy/bedrock/bedrock.env.example; then
+    fail "bedrock.env.example should stay tracked"
+fi
+git -C "$ROOT_DIR" check-ignore -q packs/example.mcaddon || fail ".mcaddon files should be gitignored"
+git -C "$ROOT_DIR" check-ignore -q packs/example.mcpack || fail ".mcpack files should be gitignored"
+
+quadlet="${ROOT_DIR}/deploy/quadlet/minecraft-bedrock.container"
+grep -q '^ContainerName=minecraft-bedrock$' "$quadlet" || fail "bedrock Quadlet is missing ContainerName"
+grep -q '^Image=docker.io/itzg/minecraft-bedrock-server$' "$quadlet" || fail "bedrock Quadlet image is wrong"
+grep -q '^PublishPort=19133:19133/tcp$' "$quadlet" || fail "bedrock Quadlet is missing 19133/tcp"
+grep -q '^PublishPort=19133:19133/udp$' "$quadlet" || fail "bedrock Quadlet is missing 19133/udp"
+grep -q '^PublishPort=19140-19155:19140-19155/udp$' "$quadlet" || fail "bedrock Quadlet is missing the NetherNet UDP range"
+grep -q '^Environment=TRANSPORT=nethernet$' "$quadlet" || fail "bedrock Quadlet is not on NetherNet"
+grep -q '^Environment=DIFFICULTY=peaceful$' "$quadlet" || fail "bedrock Quadlet difficulty is not peaceful"
+grep -q '^DIFFICULTY=peaceful$' "${ROOT_DIR}/deploy/bedrock/bedrock.env.example" \
+    || fail "bedrock.env.example does not default DIFFICULTY to peaceful"
+grep -q '^EnvironmentFile=%h/.config/minecraft-bedrock/bedrock.env$' "$quadlet" \
+    || fail "bedrock Quadlet does not load bedrock.env"
+grep -q '^PodmanArgs=--memory=768m --oom-score-adj=600$' "$quadlet" \
+    || fail "bedrock Quadlet memory or OOM score is wrong"
+grep -q "HealthCmd=bash -c 'echo > /dev/tcp/127.0.0.1/19133'" "$quadlet" \
+    || fail "bedrock Quadlet health check is wrong"
+grep -q 'minecraft-bedrock' "${ROOT_DIR}/deploy/bin/mc-world" \
+    || fail "mc-world does not mention the bedrock sidecar"
+grep -q "grep -vx 'minecraft-bedrock'" "${ROOT_DIR}/deploy/bin/mc-world" \
+    || fail "mc-world still treats minecraft-bedrock as a Paper swap container"
 
 # Tracked deploy files: no real password, private key, or non-loopback address.
 # The install snippet uses RCON_PASSWORD=%s as a printf placeholder.

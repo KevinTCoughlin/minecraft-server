@@ -53,6 +53,8 @@ cmd_motd() {
     state=$(as_mc systemctl --user is-active "${UNIT}" 2>/dev/null)
     players=$(as_mc "${BIN}/mc-players" 2>/dev/null || echo "humans=unknown")
     echo "  ${UNIT%.service}: ${state}, ${players}  (active world: ${WORLD})"
+    bds_state=$(as_mc systemctl --user is-active minecraft-bedrock.service 2>/dev/null || true)
+    echo "  minecraft-bedrock: ${bds_state:-unknown}"
     [[ -e /var/run/reboot-required ]] && echo "  reboot pending (mc-reboot-if-idle, 02:15-03:15 PT when idle)"
     echo "  last backup: $(backup_age)"
     echo "  try: mc status | mc logs | mc players | mc rcon list"
@@ -65,9 +67,14 @@ cmd_status() {
     echo "   image: $(sed -n 's/^Image=//p' "${QUADLET}")"
     echo "   $(as_mc "${BIN}/mc-players" 2>/dev/null || echo humans=unknown)"
     grep -m1 -oE 'Paper version [^ ]+' "${DATA}/logs/latest.log" 2>/dev/null | sed 's/^/   /'
+    echo "== minecraft-bedrock"
+    as_mc systemctl --user --no-pager --lines=0 status minecraft-bedrock.service | sed -n '1,4p'
+    as_mc podman ps --filter "name=^minecraft-bedrock\$" --format '   container: {{.Status}}  {{.Ports}}'
+    as_mc podman stats --no-stream --format '   mem {{.MemUsage}}  cpu {{.CPUPerc}}' minecraft-bedrock 2>/dev/null || true
     echo "== host"
     echo "   up $(uptime -p | sed 's/^up //'), load $(cut -d' ' -f1-3 /proc/loadavg), kernel $(uname -r)"
     free -h | awk '/^Mem/ {print "   mem used " $3 " of " $2}'
+    as_mc podman stats --no-stream --format '   {{.Name}} mem {{.MemUsage}}' minecraft-dev minecraft-dad minecraft-bedrock 2>/dev/null || true
     df -h / | awk 'NR==2 {print "   disk / " $3 " of " $2 " (" $5 ")"}'
     [[ -e /var/run/reboot-required ]] && echo "   REBOOT PENDING" || echo "   no reboot pending"
     echo "== backups"

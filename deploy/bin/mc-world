@@ -1,8 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Swap which Minecraft world the host runs. One world at a time: the box has
-# 4 GB RAM and each server takes a 2G heap, plus they share ports 25565,
-# 19132 and the RCON port. Runs as the rootless user (root uses `mc world`).
+# Swap which Minecraft world the host runs. One Paper world at a time: the box
+# has 4 GB RAM and each Paper server takes a 2G heap, plus they share ports
+# 25565, 19132 and the RCON port. The minecraft-bedrock sidecar uses other
+# ports and may stay up during a swap. Runs as the rootless user (root uses
+# `mc world`).
 #
 #   mc-world                    status: active world, unit states, backups
 #   mc-world list               same
@@ -51,7 +53,8 @@ world_var() { ( unset MC_UNIT MC_QUADLET MC_DATA MC_BACKUP_DIR MC_BACKUP_EXCLUDE
                 # shellcheck disable=SC1090
                 source "${MC_WORLD_CONF}/$1.env"; printf '%s' "${!2}" ); }
 
-# Any minecraft-* container or unit alive, whichever world it belongs to.
+# Any Paper world unit alive. minecraft-bedrock is a sidecar on other ports
+# and is allowed to stay up during a swap.
 running_units() {
     local w u
     for w in $(list_worlds); do
@@ -60,7 +63,10 @@ running_units() {
     done
     return 0
 }
-running_containers() { podman ps --filter 'name=^minecraft-' --format '{{.Names}}'; }
+running_containers() {
+    podman ps --filter 'name=^minecraft-' --format '{{.Names}}' \
+        | grep -vx 'minecraft-bedrock' || true
+}
 
 cmd_status() {
     local w u st

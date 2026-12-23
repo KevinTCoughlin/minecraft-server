@@ -63,6 +63,12 @@ rm -f "$err"
 if MC_SSH_PORT=0 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
     fail "SSH port 0 should fail"
 fi
+if MC_BDS_PORT=0 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "BDS port 0 should fail"
+fi
+if MC_BDS_UDP_START=19155 MC_BDS_UDP_END=19140 "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
+    fail "a reversed BDS UDP range should fail"
+fi
 if MC_FW_REVERT_AFTER=1s "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
     fail "a 1s revert window should fail"
 fi
@@ -70,7 +76,7 @@ if MC_FW_REVERT_AFTER=soon "$BOOTSTRAP" --dry-run >/dev/null 2>&1; then
     fail "a bad revert span should fail"
 fi
 
-plan="$(MC_SSH_PORT=2222 MC_JAVA_PORT=25566 MC_BEDROCK_PORT=19133 "$BOOTSTRAP" --dry-run)"
+plan="$(MC_SSH_PORT=2222 MC_JAVA_PORT=25566 MC_BEDROCK_PORT=19136 "$BOOTSTRAP" --dry-run)"
 for phrase in \
     "Dry run: nothing was changed" \
     "nftables fail2ban unattended-upgrades" \
@@ -92,8 +98,11 @@ for phrase in \
     "systemd-run --unit=fw-revert --on-active=5min" \
     "2222/tcp" \
     "25566/tcp" \
-    "19133/udp" \
+    "19136/udp" \
+    "19136/tcp" \
     "19133/tcp" \
+    "19133/udp" \
+    "19140-19155/udp" \
     "Does not install Podman" \
     "RCON passwords"
 do
@@ -177,6 +186,9 @@ assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 22 
 assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 25565 accept$'
 assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*udp dport 19132 accept$'
 assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 19132 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*tcp dport 19133 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*udp dport 19133 accept$'
+assert_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*udp dport 19140-19155 accept$'
 assert_not_grep "${ROOT_DIR}/ops/firewall/nftables.conf" '^[[:space:]]*flush[[:space:]]+ruleset'
 
 # The script must not restart nftables.service: ExecStop flushes every table.
@@ -187,7 +199,7 @@ WORK_DIR="$(mktemp -d)"
     # shellcheck disable=SC1090
     source "$BOOTSTRAP"
     render_nftables "${WORK_DIR}/default.nft" 22 25565 19132
-    render_nftables "${WORK_DIR}/custom.nft" 2222 25566 19133
+    render_nftables "${WORK_DIR}/custom.nft" 2222 25566 19136 19137 19160 19161
     printf 'banaction = nftables\nbanaction_allports = nftables[type=allports]\nbackend = systemd\njournalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd\nenabled = true\n' > "${WORK_DIR}/defaults-ok.conf"
     printf 'enabled = true\n' > "${WORK_DIR}/defaults-bad.conf"
     fail2ban_defaults_ok "${WORK_DIR}/defaults-ok.conf"
@@ -209,9 +221,14 @@ assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 2222 accept$'
 assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 22 accept$'
 assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 25566 accept$'
 assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 25565 accept$'
-assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*udp dport 19133 accept$'
-assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 19133 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*udp dport 19136 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 19136 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*tcp dport 19137 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*udp dport 19137 accept$'
+assert_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*udp dport 19160-19161 accept$'
 assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*dport 19132 accept$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*dport 19133 accept$'
+assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*dport 19140-19155 accept$'
 assert_grep "${WORK_DIR}/custom.nft" '^delete table inet filter$'
 assert_not_grep "${WORK_DIR}/custom.nft" '^[[:space:]]*flush[[:space:]]+ruleset'
 

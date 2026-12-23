@@ -29,6 +29,9 @@ SKIP_SSH=0
 ALLOW_USERS=""
 JAVA_PORT="${MC_JAVA_PORT:-25565}"
 BEDROCK_PORT="${MC_BEDROCK_PORT:-19132}"
+BDS_PORT="${MC_BDS_PORT:-19133}"
+BDS_UDP_START="${MC_BDS_UDP_START:-19140}"
+BDS_UDP_END="${MC_BDS_UDP_END:-19155}"
 REVERT_AFTER="${MC_FW_REVERT_AFTER:-5min}"
 SSH_PORT=22
 # Minimum time to open a second SSH session before the firewall reverts.
@@ -84,6 +87,9 @@ Environment:
   MC_SSH_PORT         SSH port to allow (default: the port sshd is using, else 22)
   MC_JAVA_PORT        Minecraft Java port (default: 25565/tcp)
   MC_BEDROCK_PORT     Bedrock/Geyser port (default: 19132/tcp and 19132/udp)
+  MC_BDS_PORT         Bedrock Dedicated Server sidecar port (default: 19133/tcp and 19133/udp)
+  MC_BDS_UDP_START    First NetherNet gameplay UDP port (default: 19140)
+  MC_BDS_UDP_END      Last NetherNet gameplay UDP port (default: 19155)
   MC_FW_REVERT_AFTER  systemd time span for the revert timer (default: 5min;
                       minimum 30s). Examples: 30s, 5min, 1h
 EOF
@@ -192,6 +198,12 @@ validate_options() {
     valid_port "$SSH_PORT" || log_error "SSH port is not valid: ${SSH_PORT}"
     valid_port "$JAVA_PORT" || log_error "Minecraft Java port is not valid: ${JAVA_PORT}"
     valid_port "$BEDROCK_PORT" || log_error "Bedrock port is not valid: ${BEDROCK_PORT}"
+    valid_port "$BDS_PORT" || log_error "Bedrock Dedicated Server port is not valid: ${BDS_PORT}"
+    valid_port "$BDS_UDP_START" || log_error "BDS UDP start port is not valid: ${BDS_UDP_START}"
+    valid_port "$BDS_UDP_END" || log_error "BDS UDP end port is not valid: ${BDS_UDP_END}"
+    if [[ "$BDS_UDP_START" -gt "$BDS_UDP_END" ]]; then
+        log_error "BDS UDP range start ${BDS_UDP_START} is after end ${BDS_UDP_END}"
+    fi
     valid_revert_after "$REVERT_AFTER" || log_error "MC_FW_REVERT_AFTER must look like 5min, 30s, or 1h (got: ${REVERT_AFTER})"
     seconds="$(revert_seconds "$REVERT_AFTER")"
     if [[ "$seconds" -lt "$REVERT_MIN_SECONDS" ]]; then
@@ -448,21 +460,31 @@ configure_sysctl() {
 
 # Write the firewall file this host should load. Default ports reproduce
 # ops/firewall/nftables.conf byte for byte (the live mc-dev file, including
-# its comment). 19132/tcp is already allowed there for Geyser's NetherNet
-# transport; the comment only names 19132/udp. Leave that text alone so a
-# host that already has the file does not get a needless ruleset reload.
+# its comment). Geyser stays on 19132. The Bedrock Dedicated Server sidecar
+# uses 19133 and UDP 19140-19155.
 render_nftables() {
-    local dest="$1" ssh_port="$2" java_port="$3" bedrock_port="$4" src
+    local dest="$1" ssh_port="$2" java_port="$3" bedrock_port="$4"
+    local bds_port="${5:-$BDS_PORT}" bds_udp_start="${6:-$BDS_UDP_START}" bds_udp_end="${7:-$BDS_UDP_END}"
+    local src bds_udp_range
     src="$(ops_path firewall/nftables.conf)"
     valid_port "$ssh_port" || log_error "SSH port is not valid: ${ssh_port}"
     valid_port "$java_port" || log_error "Minecraft Java port is not valid: ${java_port}"
     valid_port "$bedrock_port" || log_error "Bedrock port is not valid: ${bedrock_port}"
+    valid_port "$bds_port" || log_error "Bedrock Dedicated Server port is not valid: ${bds_port}"
+    valid_port "$bds_udp_start" || log_error "BDS UDP start port is not valid: ${bds_udp_start}"
+    valid_port "$bds_udp_end" || log_error "BDS UDP end port is not valid: ${bds_udp_end}"
+    if [[ "$bds_udp_start" -gt "$bds_udp_end" ]]; then
+        log_error "BDS UDP range start ${bds_udp_start} is after end ${bds_udp_end}"
+    fi
+    bds_udp_range="${bds_udp_start}-${bds_udp_end}"
     # Field checks select the rule. sub() replaces only that port and keeps
     # the leading tabs, so the default ports match the template exactly.
     awk \
         -v ssh_port="$ssh_port" \
         -v java_port="$java_port" \
-        -v bedrock_port="$bedrock_port" '
+        -v bedrock_port="$bedrock_port" \
+        -v bds_port="$bds_port" \
+        -v bds_udp_range="$bds_udp_range" '
         $1 == "tcp" && $2 == "dport" && $3 == "22" && $4 == "accept" {
             sub(/22/, ssh_port); print; next
         }
@@ -471,6 +493,12 @@ render_nftables() {
         }
         ($1 == "udp" || $1 == "tcp") && $2 == "dport" && $3 == "19132" && $4 == "accept" {
             sub(/19132/, bedrock_port); print; next
+        }
+        ($1 == "udp" || $1 == "tcp") && $2 == "dport" && $3 == "19133" && $4 == "accept" {
+            sub(/19133/, bds_port); print; next
+        }
+        $1 == "udp" && $2 == "dport" && $3 == "19140-19155" && $4 == "accept" {
+            sub(/19140-19155/, bds_udp_range); print; next
         }
         { print }
     ' "$src" > "$dest"
@@ -485,6 +513,15 @@ render_nftables() {
     fi
     if ! grep -E -q "^[[:space:]]*tcp dport ${bedrock_port} accept$" "$dest"; then
         log_error "Rendered firewall is missing Bedrock TCP port ${bedrock_port}"
+    fi
+    if ! grep -E -q "^[[:space:]]*tcp dport ${bds_port} accept$" "$dest"; then
+        log_error "Rendered firewall is missing Bedrock Dedicated Server TCP port ${bds_port}"
+    fi
+    if ! grep -E -q "^[[:space:]]*udp dport ${bds_port} accept$" "$dest"; then
+        log_error "Rendered firewall is missing Bedrock Dedicated Server UDP port ${bds_port}"
+    fi
+    if ! grep -E -q "^[[:space:]]*udp dport ${bds_udp_range} accept$" "$dest"; then
+        log_error "Rendered firewall is missing Bedrock Dedicated Server UDP range ${bds_udp_range}"
     fi
     if ! grep -q '^delete table inet filter$' "$dest"; then
         log_error "Rendered firewall does not replace only table inet filter"
@@ -549,7 +586,7 @@ apply_firewall() {
     render_nftables "$rendered" "$SSH_PORT" "$JAVA_PORT" "$BEDROCK_PORT"
     if [[ "$DRY_RUN" == "1" ]]; then
         log_info "would arm fw-revert (${REVERT_AFTER}) and then nft -f the new /etc/nftables.conf"
-        log_info "would allow ${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp (policy drop, no flush ruleset)"
+        log_info "would allow ${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp, ${BDS_PORT}/tcp, ${BDS_PORT}/udp, ${BDS_UDP_START}-${BDS_UDP_END}/udp (policy drop, no flush ruleset)"
         rm -f "$rendered"
         return 0
     fi
@@ -620,7 +657,7 @@ apply_firewall() {
     fi
     systemctl enable nftables.service || log_warn "Could not enable nftables.service. The rules are loaded but may not return at boot."
     rm -f "$rendered"
-    log_info "Firewall loaded (${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp). Previous rules: ${before}"
+    log_info "Firewall loaded (${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp, ${BDS_PORT}/tcp, ${BDS_PORT}/udp, ${BDS_UDP_START}-${BDS_UDP_END}/udp). Previous rules: ${before}"
     log_warn "fw-revert.timer restores the previous rules in ${REVERT_AFTER} unless you stop it."
     log_warn "Open a NEW SSH session, then: systemctl stop fw-revert.timer"
     log_warn "Or from that new session: ${SCRIPT_DIR}/bootstrap-host.sh --confirm-firewall"
@@ -663,7 +700,7 @@ print_plan() {
     log_info "SSH pass 2: sshd_config.d/01-hardening-pass2.conf behind harden-ssh-revert (5min). Does not change the SSH port or firewall rules. Login methods unchanged."
     log_info "sysctl: /etc/sysctl.d/90-hardening.conf and /etc/sysctl.d/95-hardening-pass2.conf"
     log_info "Idle reboot: mc-reboot-if-idle.timer at 02:15-03:15 America/Los_Angeles, after the 01:20 upgrade pin and before mc-backup (03:30), mc-offsite (03:45), and the 04:05-07:55 updater window."
-    log_info "Firewall: nftables inet filter, policy drop. Allow ${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp. No flush ruleset."
+    log_info "Firewall: nftables inet filter, policy drop. Allow ${SSH_PORT}/tcp, ${JAVA_PORT}/tcp, ${BEDROCK_PORT}/udp, ${BEDROCK_PORT}/tcp, ${BDS_PORT}/tcp, ${BDS_PORT}/udp, ${BDS_UDP_START}-${BDS_UDP_END}/udp. No flush ruleset."
     log_info "Firewall apply: arm fw-revert for ${REVERT_AFTER} (systemd-run --unit=fw-revert --on-active=${REVERT_AFTER}) before nft -f."
     log_info "Confirm from a new SSH session: systemctl stop fw-revert.timer, or re-run with --confirm-firewall."
     log_info "Does not install Podman, the mc user, or Quadlet units."
@@ -693,7 +730,7 @@ install_idle_reboot() {
     local timer_dest=/etc/systemd/system/mc-reboot-if-idle.timer
     if [[ "$DRY_RUN" == "1" ]]; then
         log_info "would install /usr/local/sbin/mc-reboot-if-idle and /usr/local/sbin/as-mc"
-        log_info "would install ~mc/.local/bin/mc-players and mc-rcon when user mc exists"
+        log_info "would install ~mc/.local/bin/mc-players, mc-bds-players, and mc-rcon when user mc exists"
         log_info "would enable mc-reboot-if-idle.timer"
         return 0
     fi
@@ -710,8 +747,9 @@ install_idle_reboot() {
     fi
     install -d -m 755 -o mc -g mc "${home}/.local" "${home}/.local/bin"
     install -m 755 -o mc -g mc "$(ops_path reboot/mc-players)" "${home}/.local/bin/mc-players"
+    install -m 755 -o mc -g mc "$(ops_path reboot/mc-bds-players)" "${home}/.local/bin/mc-bds-players"
     install -m 755 -o mc -g mc "$(ops_path reboot/mc-rcon)" "${home}/.local/bin/mc-rcon"
-    log_info "installed ${home}/.local/bin/mc-players and mc-rcon"
+    log_info "installed ${home}/.local/bin/mc-players, mc-bds-players, and mc-rcon"
     if [[ ! -e "${home}/.config/minecraft-dev/rcon.env" ]]; then
         install -d -m 700 -o mc -g mc "${home}/.config/minecraft-dev"
         install -m 600 -o mc -g mc "$(ops_path reboot/rcon.env.example)" "${home}/.config/minecraft-dev/rcon.env.example"

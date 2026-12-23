@@ -3,6 +3,8 @@
 This is the Quadlet deploy for the Debian VPS. It runs
 `ghcr.io/kevintcoughlin/minecraft-server` as the system user `mc` (nologin,
 lingering on). Copy this directory to `~mc/deploy` and install from there.
+The same user can also run the Bedrock Dedicated Server sidecar
+`minecraft-bedrock` beside the active Paper world.
 
 Host hardening, the idle reboot, and off-box backups already live in [`ops/`](../ops/README.md).
 This tree does not duplicate them.
@@ -16,14 +18,16 @@ It is not this directory.
 |---|---|---|
 | `quadlet/minecraft-dev.container` | `~/.config/containers/systemd/` | Dev world Quadlet. `mc-server-update` rewrites its single `Image=` line. |
 | `quadlet/minecraft-dad.container` | same | Swap-only partner. Image is pinned by hand. |
-| `quadlet/minecraft-*.container.d/10-world.conf` | same | Start only the active world after boot. |
+| `quadlet/minecraft-bedrock.container` | same | Bedrock Dedicated Server sidecar. Stays up across Paper world swaps. |
+| `quadlet/minecraft-*.container.d/10-world.conf` | same | Start only the active world after boot. The sidecar has no drop-in. |
+| `bedrock/bedrock.env.example` | `~/.config/minecraft-bedrock/bedrock.env` | Sidecar host values. Copy the template. Do not commit the copy. |
 | `systemd/*.service`, `*.timer` | `~/.config/systemd/user/` | Backup, image update, image prune, DeathBanPro update, Chunky idle, restore test. |
 | `bin/` | `~/.local/bin/` | Maintenance scripts. `mc-lib.sh` stays mode `0644`. |
 | `world/*.env.example` | `~/.config/mc-world/<name>.env` | Per-world settings. Copy the templates. Do not commit the copies. |
 | `host/mc` | `/usr/local/bin/mc` | Root admin kit (`mc status`, `mc world`, …). |
 | `host/update-motd.d/50-mc-dev` | `/etc/update-motd.d/50-mc-dev` | Login banner. |
 
-`ops/bootstrap-host.sh` installs `mc-players`, `mc-rcon`, `as-mc`, and the idle-reboot timer when user `mc` exists. Those commands are what the scripts in `bin/` call. `mc-rcon` sends the remaining words as one command (`save-all flush`, `chunky world <id>`) and refuses an env file that is group or world readable.
+`ops/bootstrap-host.sh` installs `mc-players`, `mc-bds-players`, `mc-rcon`, `as-mc`, and the idle-reboot timer when user `mc` exists. Those commands are what the scripts in `bin/` call. `mc-rcon` sends the remaining words as one command (`save-all flush`, `chunky world <id>`) and refuses an env file that is group or world readable. `mc-bds-players` asks the sidecar for `list` and fails closed when the count cannot be read.
 
 ## What stays in `ops/`
 
@@ -56,12 +60,15 @@ As `mc` (`as-mc` sets `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`):
 
 ```bash
 mkdir -p ~/.local/bin ~/.config/systemd/user ~/.config/containers/systemd \
-    ~/.config/minecraft-dev ~/.config/mc-world ~/.local/state/mc-world \
-    ~/minecraft-dev/data/plugins ~/backups/minecraft ~/backups/minecraft-dad
+    ~/.config/minecraft-dev ~/.config/minecraft-bedrock ~/.config/mc-world \
+    ~/.local/state/mc-world \
+    ~/minecraft-dev/data/plugins ~/minecraft-bedrock/data \
+    ~/backups/minecraft ~/backups/minecraft-dad
 install -m 0755 ~/deploy/bin/* ~/.local/bin/
 chmod 644 ~/.local/bin/mc-lib.sh
 cp ~/deploy/systemd/* ~/.config/systemd/user/
 cp ~/deploy/quadlet/minecraft-dev.container ~/deploy/quadlet/minecraft-dad.container \
+    ~/deploy/quadlet/minecraft-bedrock.container \
     ~/.config/containers/systemd/
 cp -a ~/deploy/quadlet/minecraft-dev.container.d ~/deploy/quadlet/minecraft-dad.container.d \
     ~/.config/containers/systemd/
@@ -72,6 +79,8 @@ echo dev > ~/.local/state/mc-world/active
 umask 077
 printf 'RCON_PASSWORD=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32)" \
     > ~/.config/minecraft-dev/rcon.env
+cp ~/deploy/bedrock/bedrock.env.example ~/.config/minecraft-bedrock/bedrock.env
+chmod 600 ~/.config/minecraft-bedrock/bedrock.env
 systemctl --user daemon-reload
 systemctl --user enable --now mc-server-update.timer mc-plugin-update.timer \
     mc-backup.timer mc-chunky-idle.timer mc-restore-test.timer mc-image-prune.timer
@@ -166,7 +175,39 @@ podman run --rm --userns=keep-id:uid=1000,gid=1000 --entrypoint cp \
     -v ~/minecraft-dad/data:/seed "$IMG" -a /minecraft/. /seed/
 ```
 
-The dad image exits 143 after a graceful SIGTERM. The Quadlet sets `SuccessExitStatus=143`. To bump dad's image, edit the `Image=` line while dev is active. The jar in `~/minecraft-dad/data` is a copy, so also re-seed `server.jar`, `app-cds.jsa`, `libraries`, `versions`, and `plugins/*.jar` from the new image. The swap refuses to start the target while any `minecraft-*` container is running.
+The dad image exits 143 after a graceful SIGTERM. The Quadlet sets `SuccessExitStatus=143`. To bump dad's image, edit the `Image=` line while dev is active. The jar in `~/minecraft-dad/data` is a copy, so also re-seed `server.jar`, `app-cds.jsa`, `libraries`, `versions`, and `plugins/*.jar` from the new image. The swap refuses to start the target while a Paper `minecraft-dev` or `minecraft-dad` container is still running. A running `minecraft-bedrock` sidecar is ignored: it uses ports `19133` and `19140-19155`, not the Paper ports.
+
+## Bedrock Dedicated Server sidecar
+
+`minecraft-bedrock` is a second server, not a Geyser frontend. It runs
+`docker.io/itzg/minecraft-bedrock-server` with NetherNet. The verified
+BDS build is recorded in [`docs/bedrock-dedicated.md`](../docs/bedrock-dedicated.md).
+Paper and Geyser stay on `25565` and `19132`. Pack install and RAM notes
+are in that same document.
+
+Fill `~/.config/minecraft-bedrock/bedrock.env` before the first start.
+The Quadlet defaults `DIFFICULTY=peaceful`. `ALLOW_LIST=true` with an empty
+`ALLOW_LIST_USERS` refuses every join.
+Set `SERVER_PUBLIC_IP` or prefix `SERVER_UDP_PORTS` with the public IPv4
+when clients are not on the host network. Mode `0600`. Do not commit that
+file, gamertags, or XUIDs.
+
+The firewall must allow `19133/tcp`, `19133/udp`, and `19140-19155/udp`.
+Apply it with [`ops/bootstrap-host.sh`](../ops/README.md) and the same
+five-minute `fw-revert` confirm as any other nftables change.
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now minecraft-bedrock
+```
+
+The Quadlet sets `MemoryMax=800M`, `--memory=768m`, and `--oom-score-adj=600`
+so the sidecar yields before Paper (`500`). `CPUQuota=100%`. Health is a
+bash TCP open of `19133` because the image has no `nc`.
+
+`mc-backup` still archives only the active Paper data directory. Stop
+`minecraft-bedrock` and copy `~/minecraft-bedrock/data` if you need a BDS
+archive.
 
 ## Off-box backups
 
@@ -181,9 +222,10 @@ Consoles cannot add a server by address. `MCXboxBroadcast` (a Geyser extension) 
 ## Files that must not be committed
 
 - `~/.config/minecraft-dev/rcon.env` and any copy of it
+- `~/.config/minecraft-bedrock/bedrock.env` and any copy of it
 - `~/.config/mc-offsite/offsite.env`, `r2.env`, keys, `known_hosts`, and the passphrase file
 - `~/.config/mc-world/*.env` after you copy the templates (the `*.env.example` files are the tracked copies)
-- whitelist, ops, usercache, and ban lists
-- backup archives and the MCXboxBroadcast token cache
+- whitelist, ops, usercache, ban lists, Bedrock allow lists, gamertags, and XUIDs
+- backup archives, world saves, `.mcaddon` / `.mcpack` files, and the MCXboxBroadcast token cache
 
-`deploy/world/*.env` is gitignored. `tests/deploy.sh` checks that, and checks that the tracked deploy files contain no password assignment, private key, or non-loopback address.
+`deploy/world/*.env` and `deploy/bedrock/*.env` are gitignored. `tests/deploy.sh` checks that, and checks that the tracked deploy files contain no password assignment, private key, or non-loopback address.
