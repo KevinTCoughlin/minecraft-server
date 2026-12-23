@@ -110,4 +110,28 @@ out="$(run_verdict "$green_runs" '{"state":"failure","statuses":[{"state":"failu
 grep -q 'checks on abababa failed' <<<"$out" \
     || fail "failed commit status did not fail verdict: ${out}"
 
+# 5. Completed check runs with non-green conclusions (such as "stale" or null)
+# must fail closed instead of treating the commit as green.
+stale_runs='{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":"stale"}]}'
+out="$(run_verdict "$stale_runs" '{"state":"pending","statuses":[]}')"
+grep -q 'checks on abababa failed' <<<"$out" \
+    || fail "stale check-run conclusion should fail verdict: ${out}"
+if grep -q 'would back up' <<<"$out"; then
+    fail "stale check-run conclusion proceeded to rollout: ${out}"
+fi
+
+null_runs='{"total_count":1,"check_runs":[{"name":"ci","status":"completed","conclusion":null}]}'
+out="$(run_verdict "$null_runs" '{"state":"pending","statuses":[]}')"
+grep -q 'checks on abababa failed' <<<"$out" \
+    || fail "null check-run conclusion should fail verdict: ${out}"
+if grep -q 'would back up' <<<"$out"; then
+    fail "null check-run conclusion proceeded to rollout: ${out}"
+fi
+
+# 6. Allowed completed conclusions (success, skipped, neutral) remain green.
+allowed_runs='{"total_count":3,"check_runs":[{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"completed","conclusion":"skipped"},{"name":"c","status":"completed","conclusion":"neutral"}]}'
+out="$(run_verdict "$allowed_runs" '{"state":"pending","statuses":[]}')"
+grep -q 'all green' <<<"$out" \
+    || fail "success/skipped/neutral check runs should pass verdict: ${out}"
+
 echo "Server update check verdict tests passed"
