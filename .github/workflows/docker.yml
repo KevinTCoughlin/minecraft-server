@@ -145,7 +145,7 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             MC_VERSION=26.3
-            PAPER_BUILD=277
+            PAPER_BUILD=278
             ALPINE_PACKAGE_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Smoke test server boot
@@ -223,7 +223,7 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             MC_VERSION=26.3
-            PAPER_BUILD=277
+            PAPER_BUILD=278
             ALPINE_PACKAGE_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Generate SBOM

@@ -2,7 +2,7 @@
 
 ## Server Overview
 
-PaperMC 26.3 build 277 server on port 25565 with Bedrock cross-play via Geyser (port 19132) + Floodgate. Requires Java 25. Plugin compatibility for this build, and the not-yet-migrated Minecraft 26.4 login change, are recorded in `docs/paper-26.4-prep.md`. The VPS can also run an isolated Bedrock Dedicated Server sidecar (`minecraft-bedrock` on `19133`); see `docs/bedrock-dedicated.md`.
+PaperMC 26.3 build 278 server on port 25565 with Bedrock cross-play via Geyser (port 19132) + Floodgate. Requires Java 25. Plugin compatibility for this build, and the not-yet-migrated Minecraft 26.4 login change, are recorded in `docs/paper-26.4-prep.md`. The VPS can also run an isolated Bedrock Dedicated Server sidecar (`minecraft-bedrock` on `19133`); see `docs/bedrock-dedicated.md`.
 
 ### Management
 
