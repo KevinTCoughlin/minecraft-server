@@ -23,7 +23,7 @@ Steps to reproduce the behavior:
 <!-- What actually happened -->
 
 ## Environment
-- **Server Version**: <!-- e.g., PaperMC 26.3 build 277 -->
+- **Server Version**: <!-- e.g., PaperMC 26.3 build 278 -->
 - **Java Version**: <!-- Output of `java -version` -->
 - **Plugin Version**: <!-- e.g., 1.0.0 -->
 - **Operating System**: <!-- e.g., Ubuntu 22.04, Windows 11 -->

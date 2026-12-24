@@ -23,7 +23,7 @@ fail() {
 mkdir -p "$WORK_DIR/scripts" "$WORK_DIR/server" "$WORK_DIR/fakebin"
 cp "$ROOT_DIR/setup.sh" "$WORK_DIR/setup.sh"
 chmod +x "$WORK_DIR/setup.sh"
-printf '26.3-277\n' > "$WORK_DIR/server/.paper-version"
+printf '26.3-278\n' > "$WORK_DIR/server/.paper-version"
 
 cat > "$WORK_DIR/scripts/update-paper.sh" <<'EOF'
 #!/usr/bin/env bash

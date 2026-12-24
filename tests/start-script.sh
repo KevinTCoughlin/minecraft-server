@@ -22,7 +22,7 @@ fail() {
 mkdir -p "$WORK_DIR/scripts" "$WORK_DIR/server" "$WORK_DIR/fakebin"
 cp "$ROOT_DIR/scripts/start.sh" "$ROOT_DIR/scripts/jvm-opts.sh" "$WORK_DIR/scripts/"
 chmod +x "$WORK_DIR/scripts/start.sh" "$WORK_DIR/scripts/jvm-opts.sh"
-printf '26.3-277\n' > "$WORK_DIR/server/.paper-version"
+printf '26.3-278\n' > "$WORK_DIR/server/.paper-version"
 printf 'eula=true\n' > "$WORK_DIR/server/eula.txt"
 : > "$WORK_DIR/server/paper.jar"
 

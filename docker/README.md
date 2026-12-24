@@ -72,7 +72,7 @@ Edit `docker-compose.yml` to customize:
 
 - **Memory**: container limit `mem_limit` (default 6G). On the itzg image the heap is 75% of that limit (`INIT_MEMORY` / `MAX_MEMORY`). The custom image uses the same percentage when a limit is set, and accepts `MEMORY` (`2G`, `4G`, `auto`, or `75%`). With no limit it picks a safe default heap instead of refusing to start. See [How much memory?](../README.md#how-much-memory).
 - **Configs**: on first start, `prepare-data` copies `server.properties`, `bukkit.yml`, `spigot.yml`, and the Paper world defaults into the data volume. itzg then turns RCON on in that copy so `docker stop` can save the world. Port 25575 is not published. The files in `server/` are not modified.
-- **Version**: `VERSION` environment variable (default: 26.3) and `PAPER_BUILD` (default: 277)
+- **Version**: `VERSION` environment variable (default: 26.3) and `PAPER_BUILD` (default: 278)
 - **Server Settings**: Various `SERVER_*` environment variables
 - **Baked plugins**: the itzg service in `docker-compose.yml` bind-mounts `server/plugins` and does not read `DISABLED_PLUGINS`. The custom image does. A Compose service that uses the custom image sets `DISABLED_PLUGINS` (for example `blackjack,example`) to skip those jars.
 - **Ports**: Change port mappings if needed
@@ -91,13 +91,13 @@ The custom Dockerfile:
 Build arguments:
 
 - `MC_VERSION` - Minecraft version to download (default: 26.3)
-- `PAPER_BUILD` - Paper build number (default: 277)
+- `PAPER_BUILD` - Paper build number (default: 278)
 
 Example:
 
 ```bash
 docker build -f docker/Dockerfile -t minecraft-server:26.3 \
-  --build-arg MC_VERSION=26.3 --build-arg PAPER_BUILD=277 .
+  --build-arg MC_VERSION=26.3 --build-arg PAPER_BUILD=278 .
 ```
 
 ## Eclipse Temurin
