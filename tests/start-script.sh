@@ -29,6 +29,9 @@ printf 'eula=true\n' > "$WORK_DIR/server/eula.txt"
 cat > "$WORK_DIR/fakebin/java" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = "-version" ]; then
+    if [ "${FAKE_JAVA_VER:-}" = "25-ea" ]; then
+        echo "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2
+    fi
     printf 'openjdk version "%s" 2025-09-16\n' "${FAKE_JAVA_VER:-25.0.1}" >&2
     echo 'OpenJDK Runtime Environment (build 25)' >&2
     exit 0
@@ -59,7 +62,7 @@ grep -q 'GC: G1GC' <<<"$out" || fail "expected uppercased GC label in output: ${
 [[ -s "$args_log" ]] || fail "fake java was not invoked"
 grep -q -- '-jar paper.jar --nogui' "$args_log" || fail "unexpected java invocation: $(cat "$args_log")"
 
-# Test 2: Pre-release/EA version string ("25-ea") must parse major version 25.
+# Test 2: Diagnostic followed by pre-release/EA version string ("25-ea") must parse major version 25.
 rm -f "$WORK_DIR/server/server.pid" "$args_log"
 out="$(
     JAVA_HOME="" \

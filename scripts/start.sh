@@ -68,7 +68,10 @@ if ! command -v "$JAVA_CMD" &> /dev/null; then
     exit 1
 fi
 
-JAVA_VERSION_STR=$("$JAVA_CMD" -version 2>&1 | head -n1 | cut -d'"' -f2 || true)
+# Java may print diagnostics before its version banner.
+JAVA_OUTPUT=$("$JAVA_CMD" -version 2>&1 || true)
+JAVA_VERSION_LINE=$(grep -m1 'version "' <<< "$JAVA_OUTPUT" || head -n1 <<< "$JAVA_OUTPUT")
+JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
 JAVA_VERSION=$(printf '%s\n' "$JAVA_VERSION_STR" | grep -oE '^[0-9]+' || true)
 if [[ -z "$JAVA_VERSION" ]]; then
     log_error "Unable to determine Java major version from: ${JAVA_VERSION_STR:-unknown}"
