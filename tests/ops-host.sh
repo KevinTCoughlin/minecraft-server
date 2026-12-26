@@ -217,6 +217,18 @@ out="$(MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" MC_BDS_PLAYERS="${W
 grep -F -q 'would reboot (dry run)' <<<"$out" \
     || fail "idle Bedrock sidecar should not block reboot: ${out}"
 
+# Malformed, empty, missing-prefix, or leading-zero (octal) stdout from
+# mc-bds-players must fail closed without rebooting or crashing.
+for bad_bds_players in "" $'0\n' $'humans=unknown\n' $'humans=08\n'; do
+    rc=0
+    out="$(FAKE_PLAYERS_OUT="$bad_bds_players" MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" \
+        MC_BDS_PLAYERS="${WORK}/players-custom" MC_WHO_CMD="${WORK}/who-empty" run_reboot 2>&1)" || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "mc-reboot-if-idle crashed (rc=${rc}) on Bedrock output '${bad_bds_players}': ${out}"
+    grep -F -q 'minecraft-bedrock: player count unknown' <<<"$out" \
+        || fail "malformed Bedrock player output '${bad_bds_players}' should block reboot: ${out}"
+    [[ ! -s "$REBOOT_LOG" ]] || fail "reboot command ran for malformed Bedrock player output '${bad_bds_players}'"
+done
+
 # mc-players parses Paper's list line and fails closed otherwise.
 fake_rcon="${WORK}/fake-rcon"
 cat > "$fake_rcon" <<'EOF'

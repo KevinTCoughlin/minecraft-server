@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Regression checks for fail-closed player-count parsing in mc-lib.sh (mc_idle)
-# and mc-chunky-idle. Malformed, empty, non-numeric, or leading-zero output from
-# mc-players must be treated as busy (never idle and never crashing under set -u
-# or bash octal arithmetic).
+# Regression checks for fail-closed player-count parsing in mc-lib.sh (mc_idle),
+# mc-chunky-idle, and mc-reboot-if-idle (Bedrock sidecar). Malformed, empty,
+# non-numeric, or leading-zero output must be treated as busy (never idle and
+# never crashing under set -u or bash octal arithmetic).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB="${ROOT_DIR}/deploy/bin/mc-lib.sh"
 CHUNKY="${ROOT_DIR}/deploy/bin/mc-chunky-idle"
+REBOOT="${ROOT_DIR}/ops/reboot/mc-reboot-if-idle"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -103,6 +104,46 @@ for bad in "" $'0\n' $'humans=unknown\n' $'humans=08\n' $'humans=-1\n'; do
     if grep -Fxq "chunky continue" "$rcon_log"; then
         fail "mc-chunky-idle resumed Chunky on '${bad}'"
     fi
+done
+
+# 5. Malformed/empty/missing-prefix/octal outputs from mc-bds-players in
+# mc-reboot-if-idle must fail closed without rebooting or crashing.
+reboot_log="${WORK}/reboot.log"
+cat > "${WORK}/as-bds-up" <<'FAKE'
+#!/bin/bash
+if [[ "${1:-}" == "systemctl" ]]; then
+    unit="${@: -1}"
+    case "$unit" in
+        minecraft-bedrock.service) exit 0 ;;
+        *) exit 1 ;;
+    esac
+fi
+exec "$@"
+FAKE
+cat > "${WORK}/who-empty" <<'FAKE'
+#!/bin/bash
+exit 0
+FAKE
+cat > "${WORK}/no-reboot" <<'FAKE'
+#!/bin/bash
+echo called >> "${REBOOT_LOG:?}"
+exit 0
+FAKE
+chmod 755 "${WORK}/as-bds-up" "${WORK}/who-empty" "${WORK}/no-reboot"
+
+for bad in "" $'0\n' $'humans=unknown\n' $'humans=08\n' $'humans=-1\n'; do
+    : > "$reboot_log"
+    rc=0
+    out="$(FAKE_PLAYERS_OUT="$bad" REBOOT_LOG="$reboot_log" \
+        MC_REBOOT_ASSUME_REQUIRED=1 MC_AS="${WORK}/as-bds-up" \
+        MC_BDS_PLAYERS="${mcbin}/mc-players" MC_WHO_CMD="${WORK}/who-empty" \
+        MC_REBOOT_CMD="${WORK}/no-reboot" MC_LOCK="${WORK}/no-such-dir/lock" \
+        MC_REBOOT_REQUIRED_FILE="${WORK}/no-such-flag" \
+        "$REBOOT" 2>&1)" || rc=$?
+    (( rc == 0 )) || fail "mc-reboot-if-idle crashed (rc=${rc}) on Bedrock output '${bad}': ${out}"
+    grep -Fq "minecraft-bedrock: player count unknown" <<<"$out" \
+        || fail "mc-reboot-if-idle failed open on Bedrock output '${bad}': ${out}"
+    [[ ! -s "$reboot_log" ]] || fail "mc-reboot-if-idle rebooted on malformed Bedrock output '${bad}'"
 done
 
 echo "Idle player-count checks passed"
