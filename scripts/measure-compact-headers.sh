@@ -399,12 +399,15 @@ parse_tps_1m() {
         /TPS from last 1m, 5m, 15m:/ {
             line = $0
             sub(/^.*TPS from last 1m, 5m, 15m:/, "", line)
-            if (match(line, /[0-9]+([.][0-9]+|[,][0-9]+)?|\*/)) {
+            gsub(/\033\[[0-9;]*[A-Za-z]/, "", line)
+            gsub(/§[0-9A-Za-z]/, "", line)
+            if (match(line, /\*?[0-9]+([.][0-9]+|[,][0-9]+)?|\*/)) {
                 last = substr(line, RSTART, RLENGTH)
             }
         }
         END {
-            if (last == "" || last ~ /\*/) exit 1
+            if (last == "" || last == "*") exit 1
+            sub(/^\*/, "", last)
             gsub(/,/, ".", last)
             if (last !~ /^[0-9]+(\.[0-9]+)?$/) exit 1
             print last
