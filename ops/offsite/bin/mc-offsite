@@ -174,6 +174,7 @@ src=""
 newest_mtime=0
 shopt -s nullglob
 for candidate in "${MC_BACKUP_DIR}"/daily-*.tar.zst; do
+    [[ "${candidate##*/}" =~ ^daily-[0-9]{8}-[0-9]{6}\.tar\.zst$ ]] || continue
     mtime="$(stat -c %Y "${candidate}")"
     if ((mtime > newest_mtime)); then
         newest_mtime=$mtime
@@ -232,16 +233,18 @@ if [[ "${OFFSITE_VERIFY_DOWNLOAD:-0}" == 1 ]]; then
 fi
 log "uploaded and size-verified daily/${file}"
 
-newest_weekly=$(rc lsf "${REMOTE}/weekly/" 2>/dev/null | grep -E '\.tar\.zst(\.gpg)?$' | sort | tail -1 || true)
-make_weekly=1
-if [[ -n "${newest_weekly}" ]]; then
-    d=${newest_weekly#daily-}; d=${d:0:8}; n=${file#daily-}; n=${n:0:8}
-    if (( ($(date -d "${n}" +%s) - $(date -d "${d}" +%s)) < 6 * 86400 )); then make_weekly=0; fi
-fi
-if ((make_weekly)); then
-    rc copyto "${REMOTE}/daily/${file}" "${REMOTE}/weekly/${file}"
-    rc copyto "${REMOTE}/daily/${file}.sha256" "${REMOTE}/weekly/${file}.sha256"
-    log "weekly copy weekly/${file}"
+if ((WEEKLY_KEEP > 0)); then
+    newest_weekly=$(rc lsf "${REMOTE}/weekly/" 2>/dev/null | grep -E '^daily-[0-9]{8}-[0-9]{6}\.tar\.zst(\.gpg)?$' | sort | tail -1 || true)
+    make_weekly=1
+    if [[ -n "${newest_weekly}" ]]; then
+        d=${newest_weekly#daily-}; d=${d:0:8}; n=${file#daily-}; n=${n:0:8}
+        if (( ($(date -d "${n}" +%s) - $(date -d "${d}" +%s)) < 6 * 86400 )); then make_weekly=0; fi
+    fi
+    if ((make_weekly)); then
+        rc copyto "${REMOTE}/daily/${file}" "${REMOTE}/weekly/${file}"
+        rc copyto "${REMOTE}/daily/${file}.sha256" "${REMOTE}/weekly/${file}.sha256"
+        log "weekly copy weekly/${file}"
+    fi
 fi
 
 prune() {
