@@ -6,7 +6,7 @@ services:
   # RCON on so SIGTERM becomes the console "stop" command) and chowns /data.
   prepare-data:
     # itzg/minecraft-server:java25
-    image: itzg/minecraft-server:java25@sha256:dc15f05423064860968043de873316dbd0c027a7d9c8354826229d7c20dd4619
+    image: itzg/minecraft-server:java25@sha256:4f89881b79a977bd64c1eb1a432bdd709a6218c024c4d89a1c9251018bab948e
     user: "0:0"
     entrypoint:
       - sh
@@ -66,7 +66,7 @@ services:
   minecraft:
     # java25 tag is Eclipse Temurin 25. Paper 26.3 does not run on the Java 21 image.
     # itzg/minecraft-server:java25
-    image: itzg/minecraft-server:java25@sha256:dc15f05423064860968043de873316dbd0c027a7d9c8354826229d7c20dd4619
+    image: itzg/minecraft-server:java25@sha256:4f89881b79a977bd64c1eb1a432bdd709a6218c024c4d89a1c9251018bab948e
     container_name: minecraft-server
     restart: unless-stopped
     user: "1000:1000"

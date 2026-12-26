@@ -14,7 +14,9 @@ Description=Minecraft Bedrock Dedicated Server sidecar (itzg/minecraft-bedrock-s
 DefaultDependencies=false
 
 [Container]
-Image=docker.io/itzg/minecraft-bedrock-server
+# Pin by release tag and digest; bump by hand. This pins the wrapper image only:
+# it downloads the newest BDS at start unless VERSION is set in bedrock.env.
+Image=docker.io/itzg/minecraft-bedrock-server:2026.12.2@sha256:d69fe0e4e1af551fcf3191800d35e4417002e89c5c69da07a03ead9585f58ed3
 ContainerName=minecraft-bedrock
 # NetherNet signaling (IPv4). SERVER_PORT=19133 so this does not collide with
 # Geyser on 19132. UDP 19133 is leftover RakNet; NetherNet gameplay is the range.
