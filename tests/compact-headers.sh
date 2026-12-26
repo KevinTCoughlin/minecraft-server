@@ -529,10 +529,19 @@ grep -q 'Verdict: ACCEPT' "$TMP/measure.out" || fail "stdout did not include the
 
 "$MEASURE" --help >/dev/null
 
-# Early-access Java versions ("25-ea") and leading-zero decimal flags (08, 09)
-# must be accepted without rejecting EA suffixes or crashing on octal parsing.
+# Early-access Java versions ("25-ea"), startup diagnostics before the version
+# banner, and leading-zero decimal flags (08, 09) must be accepted cleanly.
 STUB_JAVA_EA="$TMP/java-ea-stub"
-sed 's/openjdk version "25.0.0" test/openjdk version "25-ea" 2025-09-16/' "$STUB_JAVA" > "$STUB_JAVA_EA"
+python3 - "$STUB_JAVA" "$STUB_JAVA_EA" <<'PY'
+import sys
+src = open(sys.argv[1]).read()
+old = """    echo 'openjdk version "25.0.0" test' >&2"""
+new = """    echo 'Picked up JAVA_TOOL_OPTIONS: -Xmx1g' >&2
+    echo 'WARNING: Unsupported class file version "21"' >&2
+    echo 'openjdk version "25-ea" 2025-09-16' >&2"""
+assert old in src
+open(sys.argv[2], "w").write(src.replace(old, new, 1))
+PY
 chmod +x "$STUB_JAVA_EA"
 EA_RECORD="$TMP/ea-record"
 mkdir -p "$EA_RECORD"
@@ -559,5 +568,7 @@ env \
 grep -q '^VIEW_DISTANCE=8$' "$EA_WORK/run.env" || fail "VIEW_DISTANCE=08 was not normalized to decimal 8"
 grep -q '^SIMULATION_DISTANCE=9$' "$EA_WORK/run.env" || fail "SIMULATION_DISTANCE=09 was not normalized to decimal 9"
 grep -q '^SERVER_PORT=25568$' "$EA_WORK/run.env" || fail "SERVER_PORT=025568 was not normalized to decimal 25568"
+grep -Fq 'JAVA_VERSION=openjdk version "25-ea" 2025-09-16' "$EA_WORK/run.env" \
+    || fail "JAVA_VERSION did not record the openjdk version banner"
 
 echo "Compact object header harness checks passed"

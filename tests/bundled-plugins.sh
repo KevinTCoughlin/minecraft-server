@@ -162,6 +162,7 @@ mkdir -p "${fake_jdk25}/bin" "${fake_jdk21}/bin" "${fake_bin}"
 cat > "${fake_jdk25}/bin/java" <<'EOF'
 #!/usr/bin/env bash
 printf 'Picked up JAVA_TOOL_OPTIONS: -Xmx512m\n' >&2
+printf 'WARNING: Unsupported class file version "21"\n' >&2
 printf 'openjdk version "25-ea" 2025-09-16\n' >&2
 EOF
 chmod 755 "${fake_jdk25}/bin/java"

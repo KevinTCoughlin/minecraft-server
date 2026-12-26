@@ -57,7 +57,7 @@ if ! command -v java &>/dev/null; then
 fi
 
 JAVA_OUTPUT=$(java -version 2>&1 || true)
-JAVA_VERSION_LINE=$(grep -m1 'version "' <<< "$JAVA_OUTPUT" || true)
+JAVA_VERSION_LINE=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$JAVA_OUTPUT" || true)
 if [[ -n "$JAVA_VERSION_LINE" ]]; then
     JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
 else
