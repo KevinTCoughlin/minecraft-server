@@ -88,11 +88,11 @@ if "$AS" systemctl --user is-active --quiet "${BDS_UNIT}"; then
         say "minecraft-bedrock: player count unknown (${bds_out}); not rebooting"
         exit 0
     fi
-    bds_humans=${bds_out#humans=}
-    if [[ ! "$bds_humans" =~ ^[0-9]+$ ]]; then
+    if [[ ! "$bds_out" =~ ^humans=(0|[1-9][0-9]*)$ ]]; then
         say "minecraft-bedrock: player count unknown (${bds_out}); not rebooting"
         exit 0
     fi
+    bds_humans="${BASH_REMATCH[1]}"
     if ((bds_humans > 0)); then
         say "minecraft-bedrock: ${bds_humans} player(s) online; not rebooting"
         exit 0
