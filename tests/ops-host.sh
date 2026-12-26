@@ -612,4 +612,6 @@ EOF
     fi
 fi
 
+"${ROOT_DIR}/tests/offsite-selection.sh"
+
 echo "Host ops checks passed"
