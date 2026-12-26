@@ -104,7 +104,12 @@ podman run --rm --entrypoint cat ghcr.io/kevintcoughlin/minecraft-server:main \
 
 Then set `motd`, `white-list=true`, `enforce-whitelist=true`, `view-distance=8`, `simulation-distance=6`, `difficulty=normal`, `online-mode=true`, `level-name=world`, and `enable-rcon=true`. Mode `0600`. The entrypoint writes `rcon.password` from `RCON_PASSWORD`.
 
-Bedrock is Geyser plus Floodgate, which are not in the dev image. Download the Spigot jars into `~/minecraft-dev/data/plugins/` from `https://download.geysermc.org/v2/projects/{geyser,floodgate}/versions/latest/builds/latest` and check `.downloads.spigot.sha256`. After the first start, set `auth-type: floodgate` in `plugins/Geyser-Spigot/config.yml`. Geyser's NetherNet transport needs both `19132/tcp` and `19132/udp` in nftables. The firewall in `ops/firewall/nftables.conf` allows both.
+Bedrock is Geyser plus Floodgate, which are not in the dev image. Put both Spigot jars in `~/minecraft-dev/data/plugins/`.
+
+- **Geyser: 2.12.2 build 1352**, from `https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1352/downloads/spigot`. Its SHA-256 is `8f680aa87cd4fb4e8f8369584e32709610b0351cda5d094d71ec9f05a0c77829`. Do not take the latest build: Geyser 2.13.0 [joins as a Java 26.4.1 client](https://geysermc.org/wiki/geyser/supported-versions/), which a Paper 26.3 server refuses unless ViaVersion is installed. Move this pin together with Paper.
+- **Floodgate:** `https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest`. Check `.downloads.spigot.sha256`.
+
+After the first start, set `auth-type: floodgate` in `plugins/Geyser-Spigot/config.yml`. Geyser's NetherNet transport needs both `19132/tcp` and `19132/udp` in nftables. The firewall in `ops/firewall/nftables.conf` allows both.
 
 Start with `systemctl --user start minecraft-dev`. The Quadlet's `WantedBy=default.target` starts the active world at boot via lingering.
 

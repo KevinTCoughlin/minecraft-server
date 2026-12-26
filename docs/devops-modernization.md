@@ -53,12 +53,14 @@ The repository has been modernized with industry-standard CI/CD practices, secur
 - Enhanced release notes with installation instructions
 - Support for pre-release detection (alpha, beta, rc)
 - All plugins included in releases
+- Versioned container image for releases started by hand
 
 #### Docker Build Workflow (`.github/workflows/docker.yml`)
 - Multi-stage builds for smaller images
 - Trivy security scanning
 - GHCR (GitHub Container Registry) publishing
 - Build caching with GitHub Actions cache
+- Weekly rebuild of `main` for Alpine package fixes
 - OCI label compliance
 - SBOM generation for container images
 

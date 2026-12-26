@@ -785,9 +785,20 @@ server_is_running() {
     [[ "$args" == *"paper.jar"* ]]
 }
 
+java_version_banner() {
+    local output="" line=""
+    output=$("$JAVA_CMD" -version 2>&1 || true)
+    line=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$output" || true)
+    if [[ -n "$line" ]]; then
+        printf '%s\n' "$line"
+    else
+        head -n 1 <<< "$output"
+    fi
+}
+
 java_major_version() {
     local raw="" ver="" major=""
-    raw=$("$JAVA_CMD" -version 2>&1 | head -n 1 || true)
+    raw=$(java_version_banner)
     if [[ "$raw" == *\"*\"* ]]; then
         ver=${raw#*\"}
         ver=${ver%%\"*}
@@ -1272,7 +1283,7 @@ cmd_measure() {
     if [[ ! -x "$JAVA_CMD" ]] && ! command -v "$JAVA_CMD" >/dev/null 2>&1; then
         die "Java not found (${JAVA_CMD}). Paper 26.3 needs Java 25."
     fi
-    java_version_line=$("$JAVA_CMD" -version 2>&1 | head -n 1 || true)
+    java_version_line=$(java_version_banner)
     java_major=$(java_major_version)
     if [[ ! "$java_major" =~ ^[0-9]+$ ]] || [[ "$java_major" -lt 25 ]]; then
         die "Java 25 or later is required. Found: ${java_version_line:-unknown}"

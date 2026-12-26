@@ -73,15 +73,16 @@ sys.exit(res.returncode)
 PY
 }
 
-# Test 1: "Picked up JAVA_TOOL_OPTIONS" line before openjdk version line.
+# Test 1: "Picked up JAVA_TOOL_OPTIONS" and quoted version diagnostics before openjdk version line.
 rm -f "$WORK_DIR/server/eula.txt"
 rc=0
 out="$(run_setup \
     "PATH=$WORK_DIR/fakebin:$PATH" \
-    "FAKE_JAVA_PREFIX=Picked up JAVA_TOOL_OPTIONS: -XX:+UseCompactObjectHeaders" \
+    "FAKE_JAVA_PREFIX=Picked up JAVA_TOOL_OPTIONS: -XX:+UseCompactObjectHeaders
+WARNING: Unsupported class file version \"21\"" \
     "FAKE_JAVA_VER=25.0.1")" || rc=$?
-[[ "$rc" -eq 0 ]] || fail "setup.sh failed when JAVA_TOOL_OPTIONS line precedes version (rc=${rc}): ${out}"
-grep -Fq 'Java 25 detected' <<<"$out" || fail "did not detect Java 25 with JAVA_TOOL_OPTIONS prefix: ${out}"
+[[ "$rc" -eq 0 ]] || fail "setup.sh failed when diagnostics precede version (rc=${rc}): ${out}"
+grep -Fq 'Java 25 detected' <<<"$out" || fail "did not detect Java 25 across startup diagnostics: ${out}"
 grep -Fq 'Using Eclipse Temurin' <<<"$out" || fail "did not detect Temurin vendor: ${out}"
 grep -Fq 'eula=true' "$WORK_DIR/server/eula.txt" || fail "eula.txt was not written"
 

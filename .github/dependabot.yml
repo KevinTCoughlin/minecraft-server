@@ -36,10 +36,11 @@ updates:
       - "dependencies"
       - "gradle"
     ignore:
-      # CodeQL's Kotlin extractor rejects 2.4.20 ("supports versions below
-      # 2.4.20"), failing the java-kotlin analysis. Drop once CodeQL catches up.
+      # CodeQL's Kotlin extractor rejects newer compilers ("CodeQL currently
+      # supports versions below 2.4.30"), failing the java-kotlin analysis.
+      # Raise the bound when CodeQL supports a newer Kotlin.
       - dependency-name: "org.jetbrains.kotlin*"
-        versions: ["2.4.20"]
+        versions: [">= 2.4.30"]
     groups:
       kotlin:
         patterns:
