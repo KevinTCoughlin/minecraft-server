@@ -31,6 +31,7 @@ cat > "$WORK_DIR/fakebin/java" <<'EOF'
 if [ "${1:-}" = "-version" ]; then
     if [ "${FAKE_JAVA_VER:-}" = "25-ea" ]; then
         echo "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2
+        echo 'WARNING: Unsupported class file version "21"' >&2
     fi
     printf 'openjdk version "%s" 2025-09-16\n' "${FAKE_JAVA_VER:-25.0.1}" >&2
     echo 'OpenJDK Runtime Environment (build 25)' >&2
