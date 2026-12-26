@@ -78,7 +78,7 @@ git -C "$ROOT_DIR" check-ignore -q packs/example.mcpack || fail ".mcpack files s
 
 quadlet="${ROOT_DIR}/deploy/quadlet/minecraft-bedrock.container"
 grep -q '^ContainerName=minecraft-bedrock$' "$quadlet" || fail "bedrock Quadlet is missing ContainerName"
-grep -q '^Image=docker.io/itzg/minecraft-bedrock-server$' "$quadlet" || fail "bedrock Quadlet image is wrong"
+grep -q -E '^Image=docker\.io/itzg/minecraft-bedrock-server:[0-9.]+@sha256:[0-9a-f]{64}$' "$quadlet" || fail "bedrock Quadlet image is not pinned by release tag and digest"
 grep -q '^PublishPort=19133:19133/tcp$' "$quadlet" || fail "bedrock Quadlet is missing 19133/tcp"
 grep -q '^PublishPort=19133:19133/udp$' "$quadlet" || fail "bedrock Quadlet is missing 19133/udp"
 grep -q '^PublishPort=19140-19155:19140-19155/udp$' "$quadlet" || fail "bedrock Quadlet is missing the NetherNet UDP range"
