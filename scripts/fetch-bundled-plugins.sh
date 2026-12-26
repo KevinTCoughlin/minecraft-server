@@ -80,7 +80,7 @@ java_version_line() {
     local bin="$1"
     local output line
     output=$("$bin" -version 2>&1 || true)
-    line=$(grep -m1 'version "' <<< "$output" || true)
+    line=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$output" || true)
     if [[ -n "$line" ]]; then
         printf '%s\n' "$line"
     else
