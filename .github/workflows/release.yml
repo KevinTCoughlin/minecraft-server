@@ -140,3 +140,17 @@ jobs:
             (.digest | ltrimstr("sha256:")) + "  " + .name' | sort > uploaded
           diff -u expected uploaded
           gh api -X PATCH "$releases/$id" -F draft=false -f target_commitish="$GITHUB_SHA" >/dev/null
+
+  # A tag pushed by a person starts docker.yml itself. A release started by
+  # hand creates its tag with GITHUB_TOKEN, which starts nothing, so build and
+  # push the versioned image here.
+  image:
+    needs: build-and-release
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ inputs.version }}

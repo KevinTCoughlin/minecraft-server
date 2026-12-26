@@ -44,7 +44,19 @@ on:
       - 'tests/docker-stop-early.sh'
       - 'tests/compose-smoke.sh'
       - '.github/workflows/docker.yml'
+  # Alpine fixes reach the image only when it is built, so rebuild main weekly
+  # even when nothing changed. ALPINE_PACKAGE_REFRESH reloads the packages.
+  schedule:
+    - cron: '0 8 * * 1'
   workflow_dispatch:
+  # release.yml calls this for a release started by hand: the tag it creates
+  # with GITHUB_TOKEN does not start a workflow.
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release version without the v. Pushes only the version tags (and latest for a stable version).'
+        required: true
+        type: string
 
 # A new push to a pull request makes the run in flight irrelevant; runs on
 # branches and tags always finish.
@@ -120,12 +132,12 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ !inputs.version }}
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}},value=${{ inputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
+            type=sha,enable=${{ !inputs.version }}
+            type=raw,value=latest,enable=${{ !inputs.version && github.ref == 'refs/heads/main' }}
           labels: |
             org.opencontainers.image.title=Minecraft Server
             org.opencontainers.image.description=PaperMC server built on Eclipse Temurin
@@ -233,6 +245,9 @@ jobs:
           image: ${{ fromJSON(steps.meta.outputs.json).tags[0] }}
           format: spdx-json
           output-file: sbom.spdx.json
+          # On a tag this action also attaches the SBOM to the release, which
+          # needs contents: write and fails on an immutable release.
+          upload-release-assets: false
 
       - name: Upload SBOM
         if: github.event_name != 'pull_request'
