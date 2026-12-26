@@ -27,8 +27,8 @@ mc-server-manager stop     # stop server
 | Geyser-Spigot | - | Bedrock Edition cross-play |
 | Floodgate | - | Bedrock auth (no Java account needed) |
 | Parkour (A5H73Y) | 7.2.5 | Parkour courses, checkpoints, leaderboards |
-| WorldEdit | 7.4.0 | Fast course building (`//set`, `//stack`, `//copy`) |
-| Multiverse-Core | 5.5.2 | Multi-world management |
+| WorldEdit | 7.4.6 | Fast course building (`//set`, `//stack`, `//copy`) |
+| Multiverse-Core | 5.9.0 | Multi-world management |
 | Blackjack | 1.0.0 | `/bj` minigame |
 | Fart | 1.0.0 | `/fart` sound effect |
 | PaintballAutoJoin | 1.0.0 | On login, `/pb join` the arena and `/pb start`; after a match, start the next round |
@@ -36,6 +36,8 @@ mc-server-manager stop     # stop server
 | RPEngine | 0.3.8 | Resource packs, items, and HUDs. Built into the image from `KevinTCoughlin/rp-engine` `4b3c1ca` |
 | RPE Paintball | 0.5.2 | Paintball arenas. Baked into the image from `KevinTCoughlin/rpe-paintball` `5eb1d0d` |
 | DeathBan Pro | 1.0.0-beta | Death ban mechanic |
+
+WorldEdit and Multiverse-Core are installed by hand. The versions above are the releases to use on Paper 26.3, checked 2026-12-26, not a record of what a live server runs.
 
 ## Build System
 
