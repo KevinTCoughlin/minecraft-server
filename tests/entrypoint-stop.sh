@@ -124,6 +124,13 @@ dump_case() {
     cat "$data/logs/latest.log" >&2 || true
     echo "--- stop trace ---" >&2
     cat "$data/logs/stops" >&2 || true
+    # Which path wrote each "stop", and the clock samples behind a retry.
+    echo "--- stop files ---" >&2
+    ls -ld --time-style=full-iso /tmp/minecraft-* >&2 || true
+    cat /tmp/minecraft-stop-once/at /proc/uptime >&2 || true
+    echo "--- entrypoint trace (stop path) ---" >&2
+    grep -E 'request_stop|send_stop_once|MONO_MS=|sent_at=|delta=|mkdir|printf|shutdown_logged' \
+        "$work/trace" 2>/dev/null | tail -n 120 >&2 || true
 }
 
 run_case() {
@@ -189,7 +196,8 @@ EOF
         MC_STOP_POLL_SECONDS="${MC_STOP_POLL_SECONDS:-0.2}" \
         MC_IDLE_POLL_SECONDS="${MC_IDLE_POLL_SECONDS:-1}" \
         MC_FAKE_DATE_MARKER="${WORK}/date-base" \
-        "$ENTRYPOINT" >"$WORK/stdout" 2>"$WORK/stderr" &
+        BASH_XTRACEFD=9 PS4='+ ${EPOCHREALTIME} ${BASHPID} ' \
+        bash -x "$ENTRYPOINT" >"$WORK/stdout" 2>"$WORK/stderr" 9>"$WORK/trace" &
     EP_PID=$!
     (
         sleep 20
