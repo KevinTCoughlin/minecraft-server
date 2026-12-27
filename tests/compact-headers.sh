@@ -224,6 +224,16 @@ write_fixture_run "$colored_missing_work/baseline" 900000 950000 10.000 '§a*§r
 write_fixture_run "$colored_missing_work/compact" 700000 720000 8.000 '*20.0, *20.0, *20.0' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
 expect_verdict "$colored_missing_work" INCONCLUSIVE
 
+# Paper can wrap /mspt numbers and column labels in § or ANSI color codes.
+# §7 immediately before 1m also breaks word-boundary label matching unless stripped.
+colored_mspt_work="$TMP/sum-colored-mspt"
+mkdir -p "$colored_mspt_work"
+write_run_env "$colored_mspt_work"
+write_fixture_run "$colored_mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: §618.2§r/§a8.1§r/§c95.6§r, §615.5§r/§a7.4§r/§c95.6§r, §a12.2§r/§a5.6§r/§c95.6§r'
+write_fixture_run "$colored_mspt_work/compact" 700000 720000 8.000 '20.0, *, *' $'[00:00:03] [Server thread/INFO]: §71m§r \033[32m4,50\033[0m/\033[32m1,00\033[0m/\033[32m8,00\033[0m'
+expect_verdict "$colored_mspt_work" ACCEPT
+grep -Fq '| MSPT 1m avg | 12.2 | 4.50 |' "$colored_mspt_work/summary.md" || fail "MSPT parser did not strip color codes"
+
 drop_soak_gc() {
     local log="$1"
     grep -v 'GC(1)' "$log" > "$log.tmp"
