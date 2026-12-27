@@ -207,6 +207,23 @@ write_fixture_run "$missing_work/baseline" 900000 950000 10.000 '*, *, *' '[00:0
 write_fixture_run "$missing_work/compact" 700000 720000 8.000 '20.0, *, *' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
 expect_verdict "$missing_work" INCONCLUSIVE
 
+# Paper prints *20.0 (with optional § or ANSI color codes) when TPS is capped
+# at 20.0. That is a valid 20.0 reading, while a bare * still means missing.
+capped_work="$TMP/sum-capped-tps"
+mkdir -p "$capped_work"
+write_run_env "$capped_work"
+write_fixture_run "$capped_work/baseline" 900000 950000 10.000 '*20.0, *20.0, *20.0' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$capped_work/compact" 700000 720000 8.000 $'\033[32m§2*20,0§r\033[0m, *20,0, *' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
+expect_verdict "$capped_work" ACCEPT
+grep -Fq '| TPS 1m | 20.0 | 20.0 |' "$capped_work/summary.md" || fail "TPS parser did not accept Paper capped *20.0 format"
+
+colored_missing_work="$TMP/sum-colored-missing-tps"
+mkdir -p "$colored_missing_work"
+write_run_env "$colored_missing_work"
+write_fixture_run "$colored_missing_work/baseline" 900000 950000 10.000 '§a*§r, §a*§r, §a*§r' '[00:00:03] [Server thread/INFO]: 1m 5.00/1.00/12.00'
+write_fixture_run "$colored_missing_work/compact" 700000 720000 8.000 '*20.0, *20.0, *20.0' '[00:00:03] [Server thread/INFO]: 1m 4.00/1.00/8.00'
+expect_verdict "$colored_missing_work" INCONCLUSIVE
+
 drop_soak_gc() {
     local log="$1"
     grep -v 'GC(1)' "$log" > "$log.tmp"
