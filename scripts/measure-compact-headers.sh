@@ -428,8 +428,11 @@ parse_mspt_1m() {
             return ""
         }
         {
-            is_header = ($0 ~ /Server tick times/)
-            rest = $0
+            line = $0
+            gsub(/\033\[[0-9;]*[A-Za-z]/, "", line)
+            gsub(/§[0-9A-Za-z]/, "", line)
+            is_header = (line ~ /Server tick times/)
+            rest = line
             count = 0
             while (match(rest, /[0-9]+([.][0-9]+|[,][0-9]+)?\/[0-9]+([.][0-9]+|[,][0-9]+)?\/[0-9]+([.][0-9]+|[,][0-9]+)?/)) {
                 count++
@@ -438,7 +441,7 @@ parse_mspt_1m() {
             }
             labeled = ""
             # The header names the 1m column and must not be treated as a sample.
-            if (!is_header && count >= 1 && $0 ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+            if (!is_header && count >= 1 && line ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
                 labeled = triplet_avg(trips[1])
             }
             if (is_header) {
