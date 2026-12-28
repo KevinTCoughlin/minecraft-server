@@ -466,6 +466,137 @@ if MC_OFFSITE_RECV_CONF="${WORK}/recv.conf" "$ROOT_DIR/ops/offsite/receiver/mc-o
     fail "receiver accepted a bad archive name"
 fi
 
+# Regression test: overlapping mc-offsite invocations must use isolated stage
+# directories so a second run cannot wipe the first run's staged archive after
+# MC_LOCK is released (or before the second run acquires MC_LOCK).
+race_home="${WORK}/race-home"
+race_backups="${WORK}/race-backups"
+race_shim="${WORK}/race-bin"
+mkdir -p "${race_home}" "${race_backups}" "${race_shim}"
+printf 'backup-payload\n' > "${race_backups}/daily-20261206-120000.tar.zst"
+cat > "${race_shim}/flock" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat > "${race_shim}/numfmt" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${*: -1}"
+EOF
+if ! stat -c %Y / >/dev/null 2>&1; then
+    cat > "${race_shim}/stat" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-c" && "${2:-}" == "%Y" ]]; then
+    exec /usr/bin/stat -f %m "$3"
+fi
+if [[ "${1:-}" == "-c" && "${2:-}" == "%s" ]]; then
+    exec /usr/bin/stat -f %z "$3"
+fi
+exec /usr/bin/stat "$@"
+EOF
+    chmod 755 "${race_shim}/stat"
+fi
+if ! command -v sha256sum >/dev/null 2>&1; then
+    cat > "${race_shim}/sha256sum" <<'EOF'
+#!/usr/bin/env bash
+exec shasum -a 256 "$@"
+EOF
+    chmod 755 "${race_shim}/sha256sum"
+fi
+race_started="${WORK}/race-first-started"
+race_release="${WORK}/race-first-release"
+race_first_log="${WORK}/race-first.log"
+cat > "${race_shim}/ssh" <<EOF
+#!/usr/bin/env bash
+last="\${*: -1}"
+if [[ "\$last" == "put "* ]]; then
+    # Run 1 signals that it has released MC_LOCK and started uploading, then
+    # waits while Run 2 overlaps it and finishes.
+    if [[ ! -e "${race_started}" ]]; then
+        : > "${race_started}"
+        i=0
+        while [[ ! -e "${race_release}" && "\$i" -lt 100 ]]; do
+            sleep 0.05
+            i=\$((i + 1))
+        done
+    fi
+    body="\$(cat)"
+    [[ -n "\$body" ]] || { echo "ERR empty upload body"; exit 1; }
+    printf 'OK stored fake\n'
+    exit 0
+fi
+printf 'free_bytes=1\n'
+EOF
+chmod 755 "${race_shim}/flock" "${race_shim}/numfmt" "${race_shim}/ssh"
+
+# Run 1 starts and pauses inside ssh (after MC_LOCK is released).
+HOME="${race_home}" MC_LOCK="${WORK}/race.lock" MC_BACKUP_DIR="${race_backups}" \
+    PATH="${race_shim}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+    OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+    "$ROOT_DIR/ops/offsite/bin/mc-offsite" >"${race_first_log}" 2>&1 &
+race_pid1=$!
+
+waited=0
+while [[ ! -e "${race_started}" && "$waited" -lt 100 ]]; do
+    sleep 0.05
+    waited=$((waited + 1))
+done
+[[ -e "${race_started}" ]] || fail "first mc-offsite run did not reach ssh upload"
+
+# Run 2 runs with no daily backup (exits early via EXIT trap after wiping STAGE).
+HOME="${race_home}" MC_LOCK="${WORK}/race.lock" MC_BACKUP_DIR="${WORK}/race-empty" \
+    PATH="${race_shim}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+    OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+    "$ROOT_DIR/ops/offsite/bin/mc-offsite" >/dev/null 2>&1 || true
+
+# Run 1 must still finish cleanly, and its stage dir must not have been wiped
+# by Run 2 while Run 1 was uploading.
+: > "${race_release}"
+if ! wait "${race_pid1}"; then
+    fail "first mc-offsite run failed when overlapped by a second invocation: $(cat "${race_first_log}")"
+fi
+# Also verify a concurrent run with a valid backup does not share STAGE:
+# trigger a second run whose ssh hook checks whether run 1's stage exists.
+race_check_flag="${WORK}/race-stage-count"
+cat > "${race_shim}/ssh" <<EOF
+#!/usr/bin/env bash
+count=0
+for d in "${race_home}/.local/state/mc-offsite"/stage*; do
+    [[ -d "\$d" ]] && count=\$((count + 1))
+done
+if [[ ! -e "${race_started}" ]]; then
+    : > "${race_started}"
+    i=0
+    while [[ ! -e "${race_release}" && "\$i" -lt 100 ]]; do
+        sleep 0.05
+        i=\$((i + 1))
+    done
+else
+    printf '%s\n' "\$count" > "${race_check_flag}"
+    : > "${race_release}"
+fi
+printf 'OK stored fake\n'
+EOF
+chmod 755 "${race_shim}/ssh"
+rm -f "${race_started}" "${race_release}" "${race_check_flag}"
+HOME="${race_home}" MC_LOCK="${WORK}/race.lock" MC_BACKUP_DIR="${race_backups}" \
+    PATH="${race_shim}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+    OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+    "$ROOT_DIR/ops/offsite/bin/mc-offsite" >"${race_first_log}" 2>&1 &
+race_pid1=$!
+waited=0
+while [[ ! -e "${race_started}" && "$waited" -lt 100 ]]; do
+    sleep 0.05
+    waited=$((waited + 1))
+done
+[[ -e "${race_started}" ]] || fail "first concurrent mc-offsite run did not reach ssh"
+HOME="${race_home}" MC_LOCK="${WORK}/race.lock" MC_BACKUP_DIR="${race_backups}" \
+    PATH="${race_shim}:${PATH}" OFFSITE_TARGET=ssh OFFSITE_SSH_HOST=receiver.example \
+    OFFSITE_SSH_KEY="$key" OFFSITE_SSH_KNOWN_HOSTS="$kh" \
+    "$ROOT_DIR/ops/offsite/bin/mc-offsite" >/dev/null 2>&1 || true
+wait "${race_pid1}" || fail "concurrent mc-offsite run 1 failed: $(cat "${race_first_log}")"
+[[ "$(cat "${race_check_flag}" 2>/dev/null || echo 0)" -ge 2 ]] \
+    || fail "overlapping mc-offsite runs shared a single stage directory (saw $(cat "${race_check_flag}" 2>/dev/null || echo 0))"
+
 if stat -c %Y / >/dev/null 2>&1 \
     && date -d 20200101 +%s >/dev/null 2>&1 \
     && command -v flock >/dev/null 2>&1 \

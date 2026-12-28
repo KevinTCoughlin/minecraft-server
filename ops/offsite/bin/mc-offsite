@@ -91,7 +91,6 @@ WEEKLY_KEEP="${OFFSITE_WEEKLY_KEEP:-4}"
 MAX_AGE_H="${OFFSITE_MAX_AGE_H:-36}"
 ENCRYPT="${OFFSITE_ENCRYPT:-none}"
 PASSFILE="${OFFSITE_PASSPHRASE_FILE:-${CONF_DIR}/passphrase}"
-STAGE="${STATE}/stage"
 
 fail() { log "FAIL: $*"; echo "FAIL ${TARGET} $(stamp) $*" > "${STATE}/last"; exit 1; }
 
@@ -165,7 +164,9 @@ if [[ "${mode}" == check ]]; then
 fi
 
 # 1. Wait (up to 25 min) for the maintenance lock, pick the newest finished daily, pin it.
-rm -rf "${STAGE:?}"; mkdir -p "${STAGE}"
+# Use a per-run staging directory so overlapping invocations (e.g. manual run
+# during a slow timer upload) cannot delete each other's staged files.
+STAGE="$(mktemp -d "${STATE}/stage.XXXXXX")"
 trap 'rm -rf "${STAGE:?}"' EXIT
 mkdir -p "$(dirname "${MC_LOCK}")"
 exec 9>>"${MC_LOCK}"
