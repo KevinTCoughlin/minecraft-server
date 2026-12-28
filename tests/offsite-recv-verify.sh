@@ -188,6 +188,170 @@ fi
 grep -Fq "OK ${CRLF_NAME} restored to scratch: level=world " <<<"${crlf_out}" \
     || fail "expected CRLF restore OK, got: ${crlf_out}"
 
+# 2d. Weekly promotion across a DST spring-forward boundary (6 calendar days
+#     apart in America/Los_Angeles: 2026-03-06 -> 2026-03-12) must use UTC
+#     calendar midnights (518400s = 6d), not local wall-clock seconds (514800s = 5.96d).
+DST_BIN="${WORK}/dst-bin"
+mkdir -p "${DST_BIN}"
+cat > "${DST_BIN}/date" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"-d "* && "$*" == *"+%s"* ]]; then
+    python3 - "$@" <<'PY'
+import datetime, os, sys, zoneinfo
+args = sys.argv[1:]
+utc = "-u" in args
+idx = args.index("-d")
+raw = args[idx + 1]
+dt = datetime.datetime.strptime(raw, "%Y%m%d")
+if utc:
+    dt = dt.replace(tzinfo=datetime.timezone.utc)
+else:
+    tz = zoneinfo.ZoneInfo(os.environ.get("TZ", "UTC"))
+    dt = dt.replace(tzinfo=tz)
+print(int(dt.timestamp()))
+PY
+    exit 0
+fi
+exec /bin/date "$@"
+EOF
+cat > "${DST_BIN}/flock" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+if ! du -sb / >/dev/null 2>&1; then
+cat > "${DST_BIN}/du" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-sb" ]]; then
+    shift
+    python3 - "$@" <<'PY'
+import os, sys
+for root in sys.argv[1:]:
+    total = 0
+    for dirpath, _, files in os.walk(root):
+        for f in files:
+            p = os.path.join(dirpath, f)
+            if os.path.isfile(p):
+                total += os.path.getsize(p)
+    print(f"{total}\t{root}")
+PY
+    exit 0
+fi
+exec /usr/bin/du "$@"
+EOF
+chmod 755 "${DST_BIN}/du"
+fi
+if ! find "${WORK}" -maxdepth 1 -regextype posix-extended -regex '.*' -printf '%f\n' >/dev/null 2>&1; then
+cat > "${DST_BIN}/find" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == *"-regextype posix-extended"* && "$*" == *"-printf %f\\n"* ]]; then
+    dir="$1"
+    python3 - "$dir" <<'PY'
+import os, re, sys
+pat = re.compile(r"^daily-[0-9]{8}-[0-9]{6}\.tar\.zst(\.gpg)?$")
+for name in os.listdir(sys.argv[1]):
+    p = os.path.join(sys.argv[1], name)
+    if os.path.isfile(p) and pat.match(name):
+        print(name)
+PY
+    exit 0
+fi
+exec /usr/bin/find "$@"
+EOF
+chmod 755 "${DST_BIN}/find"
+fi
+chmod 755 "${DST_BIN}/date" "${DST_BIN}/flock"
+
+DST_RECV="${WORK}/dst-recv"
+mkdir -p "${DST_RECV}/daily" "${DST_RECV}/weekly"
+DST_CONF="${WORK}/dst-recv.conf"
+cat > "${DST_CONF}" <<EOF
+DIR="${DST_RECV}"
+MIN_FREE_GB=1
+MAX_TOTAL_GB=8
+WEEKLY_EVERY_DAYS=6
+EOF
+printf 'old-weekly\n' > "${DST_RECV}/weekly/daily-20260306-033000.tar.zst"
+UPLOAD_FILE="${WORK}/daily-20260312-033000.tar.zst"
+printf 'new-daily-payload\n' > "${UPLOAD_FILE}"
+UPLOAD_SIZE=$(PATH="${SHIM_BIN}:${PATH}" stat -c %s "${UPLOAD_FILE}")
+UPLOAD_SHA=$(sha256_of "${UPLOAD_FILE}")
+dst_out=""
+if ! dst_out=$(TZ=America/Los_Angeles PATH="${DST_BIN}:${LARGE_DF_BIN}:${SHIM_BIN}:${PATH}" \
+    MC_OFFSITE_RECV_CONF="${DST_CONF}" \
+    "${RECV}" put "daily-20260312-033000.tar.zst" "${UPLOAD_SIZE}" "${UPLOAD_SHA}" < "${UPLOAD_FILE}" 2>&1); then
+    fail "mc-offsite-recv put failed during DST check: ${dst_out}"
+fi
+grep -Fq "weekly daily-20260312-033000.tar.zst" <<<"${dst_out}" \
+    || fail "mc-offsite-recv skipped weekly promotion across DST spring-forward: ${dst_out}"
+[[ -f "${DST_RECV}/weekly/daily-20260312-033000.tar.zst" ]] \
+    || fail "weekly hardlink missing after DST spring-forward promotion"
+
+# Also verify mc-offsite (r2 target) promotes weekly across DST spring-forward.
+OFFSITE="${ROOT_DIR}/ops/offsite/bin/mc-offsite"
+DST_HOME="${WORK}/dst-home"
+DST_BACKUPS="${WORK}/dst-backups"
+DST_REMOTE="${WORK}/dst-r2"
+mkdir -p "${DST_HOME}/.config/mc-offsite" "${DST_BACKUPS}" "${DST_REMOTE}/daily" "${DST_REMOTE}/weekly"
+printf 'old-weekly\n' > "${DST_REMOTE}/weekly/daily-20260306-033000.tar.zst"
+cp "${UPLOAD_FILE}" "${DST_BACKUPS}/daily-20260312-033000.tar.zst"
+if ! stat -c %Y / >/dev/null 2>&1; then
+cat > "${DST_BIN}/stat" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-c" ]]; then
+    case "${2:-}" in
+        %s) exec /usr/bin/stat -f %z "$3" ;;
+        %Y) exec /usr/bin/stat -f %m "$3" ;;
+        %a) exec /usr/bin/stat -f %OLp "$3" ;;
+    esac
+fi
+exec /usr/bin/stat "$@"
+EOF
+chmod 755 "${DST_BIN}/stat"
+fi
+cat > "${DST_BIN}/numfmt" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${@: -1}"
+EOF
+cat > "${DST_BIN}/rclone" <<'EOF'
+#!/usr/bin/env bash
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --retries|--low-level-retries|--s3-chunk-size|--s3-upload-concurrency|--bwlimit) shift 2 ;;
+        *) shift ;;
+    esac
+done
+cmd="$1"; shift
+case "$cmd" in
+    size) printf '{"count":1,"bytes":100}\n' ;;
+    copyto)
+        src="$1"; dst="$2"
+        mkdir -p "$(dirname "$dst")"
+        cp "$src" "$dst"
+        ;;
+    lsjson)
+        p="$1"
+        sz=$(stat -c %s "$p" 2>/dev/null || /usr/bin/stat -f %z "$p")
+        printf '[{"Size":%s}]\n' "$sz"
+        ;;
+    lsf) ls -1 "$1" 2>/dev/null || true ;;
+    deletefile) rm -f "$1" ;;
+    cat) cat "$1" ;;
+esac
+EOF
+chmod 755 "${DST_BIN}/numfmt" "${DST_BIN}/rclone"
+offsite_out=""
+if ! offsite_out=$(HOME="${DST_HOME}" TZ=America/Los_Angeles \
+    MC_BACKUP_DIR="${DST_BACKUPS}" MC_LOCK="${WORK}/dst.lock" \
+    OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="${DST_REMOTE}" OFFSITE_MAX_AGE_H=999999 \
+    PATH="${DST_BIN}:${SHIM_BIN}:${PATH}" \
+    bash "${OFFSITE}" 2>&1); then
+    fail "mc-offsite r2 failed during DST check: ${offsite_out}"
+fi
+grep -Fq "weekly copy weekly/daily-20260312-033000.tar.zst" <<<"${offsite_out}" \
+    || fail "mc-offsite skipped weekly promotion across DST spring-forward: ${offsite_out}"
+[[ -f "${DST_REMOTE}/weekly/daily-20260312-033000.tar.zst" ]] \
+    || fail "mc-offsite weekly copy missing after DST spring-forward promotion"
+
 # 3. ShellCheck must pass cleanly (including SC2337 pipefail/grep -q checks) on
 #    the fixed ops scripts.
 if command -v shellcheck >/dev/null 2>&1; then

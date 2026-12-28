@@ -97,7 +97,7 @@ put)
     newest_weekly=$(archives weekly | head -1)
     make_weekly=1
     if [[ -n "${newest_weekly}" ]]; then
-        age_days=$(( ($(date -d "$(name_date "${name}")" +%s) - $(date -d "$(name_date "${newest_weekly}")" +%s)) / 86400 ))
+        age_days=$(( ($(date -u -d "$(name_date "${name}")" +%s) - $(date -u -d "$(name_date "${newest_weekly}")" +%s)) / 86400 ))
         ((age_days >= WEEKLY_EVERY_DAYS)) || make_weekly=0
     fi
     if ((make_weekly)); then
