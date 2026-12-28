@@ -433,15 +433,20 @@ parse_mspt_1m() {
             gsub(/§[0-9A-Za-z]/, "", line)
             is_header = (line ~ /Server tick times/)
             rest = line
+            labeled = ""
             count = 0
             while (match(rest, /[0-9]+([.][0-9]+|[,][0-9]+)?\/[0-9]+([.][0-9]+|[,][0-9]+)?\/[0-9]+([.][0-9]+|[,][0-9]+)?/)) {
                 count++
                 trips[count] = substr(rest, RSTART, RLENGTH)
+                prefix = substr(rest, 1, RSTART - 1)
                 rest = substr(rest, RSTART + RLENGTH)
+                # A line can contain several individually labeled samples.
+                if (!is_header && prefix ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+                    labeled = triplet_avg(trips[count])
+                }
             }
-            labeled = ""
-            # The header names the 1m column and must not be treated as a sample.
-            if (!is_header && count >= 1 && line ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+            # A single sample can also have a trailing label.
+            if (!is_header && count == 1 && rest ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
                 labeled = triplet_avg(trips[1])
             }
             if (is_header) {
