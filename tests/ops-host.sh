@@ -800,16 +800,16 @@ run_step_ssh_case() {
         PATH="${ssh_shim_bin}:${PATH}" \
         SSH_SHIM_LOG="${case_dir}/shim.log" \
         SSH_TIMER_STOPPED="${case_dir}/timer.stopped" \
-        bash -c '
-            set -euo pipefail
-            source "$1"
-            SSHD_DEST="$2"
-            BACKUP="$3"
-            step_ssh
-        ' _ \
+        bash -s -- \
         "${ROOT_DIR}/ops/harden-extra.sh" \
         "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf" \
-        "${case_dir}/backup"
+        "${case_dir}/backup" <<'EOF'
+set -euo pipefail
+source "$1"
+SSHD_DEST="$2"
+BACKUP="$3"
+step_ssh
+EOF
 }
 
 # 1. If systemd-run fails, SSHD_DEST must remain unchanged.
