@@ -92,6 +92,32 @@ bad_out="$(
 grep -q 'Unable to determine Java major version' <<<"$bad_out" \
     || fail "expected clean parse error for unknown Java version: ${bad_out}"
 
+# Test 4: Diagnostic with a quoted number and no version banner must NOT pass.
+cat > "$WORK_DIR/fakebin/java-diag-only" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "-version" ]; then
+    echo 'Picked up JAVA_TOOL_OPTIONS: -Dfoo="25"' >&2
+    echo 'error: failed to launch JVM' >&2
+    exit 1
+fi
+printf '%s\n' "$*" > "${FAKE_JAVA_ARGS:?}"
+exit 0
+EOF
+chmod +x "$WORK_DIR/fakebin/java-diag-only"
+mkdir -p "$WORK_DIR/diaghome/bin"
+ln -sf "$WORK_DIR/fakebin/java-diag-only" "$WORK_DIR/diaghome/bin/java"
+rm -f "$WORK_DIR/server/server.pid" "$args_log"
+rc=0
+diag_out="$(
+    JAVA_HOME="$WORK_DIR/diaghome" \
+    FAKE_JAVA_ARGS="$args_log" \
+    "$BASH_BIN" "$WORK_DIR/scripts/start.sh" 2>&1
+)" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "expected non-zero exit when only a quoted diagnostic is printed: ${diag_out}"
+grep -q 'Unable to determine Java major version' <<<"$diag_out" \
+    || fail "expected clean parse error for diagnostic-only output: ${diag_out}"
+[[ ! -e "$args_log" ]] || fail "java was launched despite missing version banner"
+
 # Static portability guard: no Bash 4+ case-modification expansions in start.sh.
 if grep -Eq '\$\{[A-Za-z_][A-Za-z0-9_]*(\^\^|,,|\^|,)\}' < <(grep -v '^[[:space:]]*#' "$ROOT_DIR/scripts/start.sh"); then
     fail "scripts/start.sh contains Bash 4+ case-modification expansion"
