@@ -199,6 +199,9 @@ write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '[00:0
 write_fixture_run "$mspt_work/compact" 700000 720000 10.000 '20,0, *, *' '[00:00:03] [Server thread/INFO]: 1m 4,50/1,00/8,00'
 expect_verdict "$mspt_work" ACCEPT
 grep -q '| MSPT 1m avg | 12.2 | 4.50 |' "$mspt_work/summary.md" || fail "MSPT parser did not take the 1m average"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '5s 18/8/95, 10s 15/7/95, 1m 12/5/95'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser ignored the inline 1m label"
 
 missing_work="$TMP/sum-missing"
 mkdir -p "$missing_work"
