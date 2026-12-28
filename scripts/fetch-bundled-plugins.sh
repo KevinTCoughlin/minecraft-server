@@ -294,7 +294,17 @@ printf '%s\n' "$REPLACE_GLOBS" | tr ' ' '\n' | while IFS= read -r glob; do
     fi
 done
 
-find "$OUT" -maxdepth 1 -type f \( -name '*.jar' -o -name '*.part' \) -delete
+case "$ONLY" in
+    engine)
+        find "$OUT" -maxdepth 1 -type f \( -name 'RPEngine-*.jar' -o -name 'rp-engine-*.jar' -o -name '*.part' \) -delete
+        ;;
+    paintball)
+        find "$OUT" -maxdepth 1 -type f \( -name 'RPE-paintball-*.jar' -o -name '*.part' \) -delete
+        ;;
+    all)
+        find "$OUT" -maxdepth 1 -type f \( -name '*.jar' -o -name '*.part' \) -delete
+        ;;
+esac
 
 if [[ -z "${GRADLE_USER_HOME:-}" ]]; then
     GRADLE_USER_HOME="${ROOT_DIR}/build/bundled-gradle"

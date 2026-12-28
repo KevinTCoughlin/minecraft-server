@@ -232,3 +232,58 @@ if ! grep -Fq 'fake-gradlew-ran' "$run_out"; then
 fi
 
 echo "ok fetch-bundled-plugins Java version parsing"
+
+# --only paintball must not delete ENGINE_JAR when it lives in --out, and
+# --only engine must not delete an already-built Paintball jar in --out.
+cat > "${fake_bin}/git" <<EOF
+#!/usr/bin/env bash
+case "\${1:-}" in
+    -C)
+        shift 2
+        if [[ "\${1:-}" == "rev-parse" ]]; then
+            printf '%s\n' "${pb_commit}"
+        fi
+        ;;
+    init)
+        mkdir -p "\${3}"
+        cat > "\${3}/gradlew" <<'GR'
+#!/usr/bin/env bash
+echo "fake-paintball-gradlew-ran"
+exit 43
+GR
+        chmod 755 "\${3}/gradlew"
+        ;;
+esac
+exit 0
+EOF
+chmod 755 "${fake_bin}/git"
+
+partial_out="${WORK}/partial-out"
+mkdir -p "$partial_out"
+printf 'engine-jar\n' > "${partial_out}/${rp_jar}"
+pb_out="${WORK}/fetch-paintball.out"
+pb_rc=0
+JAVA21_HOME="" JAVA_HOME_21_X64="" JAVA_HOME="$fake_jdk21" \
+    PATH="${fake_bin}:${PATH}" \
+    ENGINE_JAR="${partial_out}/${rp_jar}" \
+    "$FETCH_SCRIPT" --out "$partial_out" --only paintball >"$pb_out" 2>&1 || pb_rc=$?
+if [[ ! -f "${partial_out}/${rp_jar}" ]]; then
+    cat "$pb_out" >&2
+    fail "fetch-bundled-plugins --only paintball deleted ENGINE_JAR from --out"
+fi
+if ! grep -Fq 'fake-paintball-gradlew-ran' "$pb_out"; then
+    cat "$pb_out" >&2
+    fail "fetch-bundled-plugins --only paintball did not keep ENGINE_JAR and invoke gradlew (rc=${pb_rc})"
+fi
+
+printf 'paintball-jar\n' > "${partial_out}/RPE-paintball-${pb_version}.jar"
+eng_out="${WORK}/fetch-engine-keep-pb.out"
+JAVA21_HOME="" JAVA_HOME_21_X64="" JAVA_HOME="$fake_jdk21" \
+    PATH="${fake_bin}:${PATH}" \
+    "$FETCH_SCRIPT" --out "$partial_out" --only engine >"$eng_out" 2>&1 || true
+if [[ ! -f "${partial_out}/RPE-paintball-${pb_version}.jar" ]]; then
+    cat "$eng_out" >&2
+    fail "fetch-bundled-plugins --only engine deleted existing Paintball jar from --out"
+fi
+
+echo "ok fetch-bundled-plugins --only preserves sibling jars"
