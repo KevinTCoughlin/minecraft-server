@@ -280,6 +280,15 @@ check_allow_users() {
     ((keyed)) || die "No listed user has an authorized_keys file"
 }
 
+restore_sshd_dest() {
+    local prev="${BACKUP}/ssh/sshd_config.d/${SSHD_DEST##*/}"
+    if [[ -f "$prev" ]]; then
+        cp -a "$prev" "${SSHD_DEST}"
+    else
+        rm -f "${SSHD_DEST}"
+    fi
+}
+
 step_ssh() {
     ((SKIP_SSH)) && { info "sshd step skipped"; return 0; }
     check_allow_users
@@ -308,19 +317,31 @@ step_ssh() {
         rm -f "$tmp"
         return 0
     fi
+    if systemctl is-active --quiet "${REVERT_UNIT}.timer"; then
+        rm -f "$tmp"
+        die "${REVERT_UNIT}.timer is still armed. Confirm or wait for it to fire before applying again."
+    fi
     install -d -m 700 "${BACKUP}"
     cp -a /etc/ssh "${BACKUP}/ssh"
+    # Arm the revert timer before touching sshd_config.d so a failed
+    # systemd-run cannot leave an unconfirmed drop-in without a rollback net.
+    if ! systemd-run --quiet --unit="${REVERT_UNIT}" --on-active="${REVERT_AFTER}" \
+        --timer-property=AccuracySec=1s \
+        /bin/sh -c "rm -rf /etc/ssh/sshd_config.d && cp -a '${BACKUP}/ssh/sshd_config.d' /etc/ssh/sshd_config.d && sshd -t && systemctl reload ssh"; then
+        rm -f "$tmp"
+        die "could not arm ${REVERT_UNIT}; ${SSHD_DEST} was not changed"
+    fi
     install -m 600 "$tmp" "${SSHD_DEST}"; rm -f "$tmp"
     if ! sshd -t; then
-        rm -f "${SSHD_DEST}"
-        [[ -f "${BACKUP}/ssh/sshd_config.d/${SSHD_DEST##*/}" ]] && cp -a "${BACKUP}/ssh/sshd_config.d/${SSHD_DEST##*/}" "${SSHD_DEST}"
+        restore_sshd_dest
+        systemctl stop "${REVERT_UNIT}.timer" 2>/dev/null || true
         die "sshd -t rejected the drop-in; restored and did not reload"
     fi
-    systemctl stop "${REVERT_UNIT}.timer" 2>/dev/null || true
-    systemd-run --quiet --unit="${REVERT_UNIT}" --on-active="${REVERT_AFTER}" \
-        --timer-property=AccuracySec=1s \
-        /bin/sh -c "rm -rf /etc/ssh/sshd_config.d && cp -a '${BACKUP}/ssh/sshd_config.d' /etc/ssh/sshd_config.d && sshd -t && systemctl reload ssh"
-    systemctl reload ssh
+    if ! systemctl reload ssh; then
+        restore_sshd_dest
+        systemctl stop "${REVERT_UNIT}.timer" 2>/dev/null || true
+        die "sshd reload failed; restored ${SSHD_DEST}"
+    fi
     info "sshd reloaded. Open a NEW ssh session now, then run: $0 --confirm-ssh --allow-users \"${ALLOW_USERS}\""
     info "If you do nothing, ${REVERT_UNIT}.timer restores the old sshd_config.d in ${REVERT_AFTER}."
 }
