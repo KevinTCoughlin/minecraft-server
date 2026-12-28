@@ -743,4 +743,107 @@ EOF
     fi
 fi
 
+# Regression test: harden-extra.sh step_ssh must refuse while a revert timer
+# is already armed, arm the revert timer before modifying SSHD_DEST, and
+# restore SSHD_DEST immediately (stopping the timer) if sshd -t or reload fails.
+ssh_test_root="${WORK}/harden-ssh-test"
+fake_etc_ssh="${ssh_test_root}/etc-ssh"
+ssh_shim_bin="${ssh_test_root}/bin"
+mkdir -p "${fake_etc_ssh}/sshd_config.d" "${ssh_shim_bin}"
+real_cp="$(command -v cp)"
+cat > "${ssh_shim_bin}/cp" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "-a" && "\${2:-}" == "/etc/ssh" ]]; then
+    exec "${real_cp}" -a "${fake_etc_ssh}" "\$3"
+fi
+exec "${real_cp}" "\$@"
+EOF
+cat > "${ssh_shim_bin}/sshd" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${FAKE_SSHD_FAIL:-0}" == "1" ]]; then
+    exit 1
+fi
+exit 0
+EOF
+cat > "${ssh_shim_bin}/systemd-run" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${SSH_SHIM_LOG:?}"
+if [[ "${FAKE_SYSTEMD_RUN_FAIL:-0}" == "1" ]]; then
+    exit 1
+fi
+exit 0
+EOF
+cat > "${ssh_shim_bin}/systemctl" <<'EOF'
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >> "${SSH_SHIM_LOG:?}"
+if [[ "${1:-}" == "is-active" ]]; then
+    [[ "${FAKE_TIMER_ACTIVE:-0}" == "1" ]]
+    exit $?
+fi
+if [[ "${1:-}" == "reload" && "${FAKE_RELOAD_FAIL:-0}" == "1" ]]; then
+    exit 1
+fi
+if [[ "${1:-}" == "stop" ]]; then
+    printf 'stopped\n' >> "${SSH_TIMER_STOPPED:?}"
+fi
+exit 0
+EOF
+chmod 755 "${ssh_shim_bin}/cp" "${ssh_shim_bin}/sshd" "${ssh_shim_bin}/systemd-run" "${ssh_shim_bin}/systemctl"
+
+run_step_ssh_case() {
+    local case_dir="${ssh_test_root}/$1"
+    shift
+    mkdir -p "${case_dir}/backup"
+    rm -f "${case_dir}/shim.log" "${case_dir}/timer.stopped"
+    printf 'previous-dropin\n' > "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf"
+    env "$@" \
+        PATH="${ssh_shim_bin}:${PATH}" \
+        SSH_SHIM_LOG="${case_dir}/shim.log" \
+        SSH_TIMER_STOPPED="${case_dir}/timer.stopped" \
+        bash -s -- \
+        "${ROOT_DIR}/ops/harden-extra.sh" \
+        "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf" \
+        "${case_dir}/backup" <<'EOF'
+set -euo pipefail
+source "$1"
+SSHD_DEST="$2"
+BACKUP="$3"
+step_ssh
+EOF
+}
+
+# 1. If systemd-run fails, SSHD_DEST must remain unchanged.
+if run_step_ssh_case run-fail FAKE_SYSTEMD_RUN_FAIL=1 >/dev/null 2>&1; then
+    fail "step_ssh succeeded when systemd-run failed"
+fi
+[[ "$(cat "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf")" == "previous-dropin" ]] \
+    || fail "step_ssh overwrote SSHD_DEST before systemd-run succeeded"
+
+# 2. If a revert timer is already active, step_ssh must refuse without stopping it.
+if run_step_ssh_case timer-active FAKE_TIMER_ACTIVE=1 >/dev/null 2>&1; then
+    fail "step_ssh applied while revert timer was already active"
+fi
+[[ "$(cat "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf")" == "previous-dropin" ]] \
+    || fail "step_ssh changed SSHD_DEST while revert timer was active"
+[[ ! -e "${ssh_test_root}/timer-active/timer.stopped" ]] \
+    || fail "step_ssh stopped an already-armed revert timer"
+
+# 3. If systemctl reload ssh fails, SSHD_DEST must be restored and timer stopped.
+if run_step_ssh_case reload-fail FAKE_RELOAD_FAIL=1 >/dev/null 2>&1; then
+    fail "step_ssh succeeded when systemctl reload ssh failed"
+fi
+[[ "$(cat "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf")" == "previous-dropin" ]] \
+    || fail "step_ssh did not restore SSHD_DEST after reload failure"
+[[ -s "${ssh_test_root}/reload-fail/timer.stopped" ]] \
+    || fail "step_ssh did not stop the revert timer after reload failure"
+
+# 4. If sshd -t fails, SSHD_DEST must be restored and timer stopped.
+if run_step_ssh_case sshd-t-fail FAKE_SSHD_FAIL=1 >/dev/null 2>&1; then
+    fail "step_ssh succeeded when sshd -t failed"
+fi
+[[ "$(cat "${fake_etc_ssh}/sshd_config.d/01-hardening-pass2.conf")" == "previous-dropin" ]] \
+    || fail "step_ssh did not restore SSHD_DEST after sshd -t failure"
+[[ -s "${ssh_test_root}/sshd-t-fail/timer.stopped" ]] \
+    || fail "step_ssh did not stop the revert timer after sshd -t failure"
+
 echo "Host ops checks passed"
