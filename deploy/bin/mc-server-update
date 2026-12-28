@@ -122,22 +122,43 @@ if [[ "${message}" =~ ${MANUAL_RE} ]]; then
     exit 0
 fi
 
-checks=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/check-runs?per_page=100")
+checks=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/check-runs?per_page=100&page=1")
+total_runs=$(jq -r '.total_count // 0' <<<"${checks}")
+loaded_runs=$(jq -r '(.check_runs // []) | length' <<<"${checks}")
+[[ "${total_runs}" =~ ^[0-9]+$ ]] || { log "error: invalid check-runs total_count (${total_runs}) for ${short}"; exit 1; }
+page=2
+while (( loaded_runs < total_runs && page <= 10 )); do
+    next_page=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/check-runs?per_page=100&page=${page}")
+    page_count=$(jq -r '(.check_runs // []) | length' <<<"${next_page}")
+    (( page_count > 0 )) || break
+    checks=$(printf '%s\n%s\n' "${checks}" "${next_page}" | jq -sc '.[1].check_runs as $more | .[0] | .check_runs = ((.check_runs // []) + ($more // []))')
+    loaded_runs=$((loaded_runs + page_count))
+    page=$((page + 1))
+done
 status=$(gh_api "https://api.github.com/repos/${REPO}/commits/${revision}/status")
-verdict=$(jq -rn --argjson c "${checks}" --argjson s "${status}" '
-  ($c.check_runs // []) as $runs
+verdict=$(printf '%s\n%s\n' "${checks}" "${status}" | jq -sr '
+  .[0] as $c | .[1] as $s
+  | ($c.check_runs // []) as $runs
   | ($s.statuses // []) as $statuses
+  | ($c.total_count // ($runs | length)) as $total
   | ([$runs[] | select(.status != "completed")] | length) as $pending
   | ([$runs[] | select(.status == "completed" and ((.conclusion as $x | ["success","skipped","neutral"] | index($x)) == null))] | length) as $bad
-  | if $pending > 0 or (($statuses | length) > 0 and $s.state == "pending") then "pending"
+  | if $total > ($runs | length) then "incomplete"
+    elif $pending > 0 or (($statuses | length) > 0 and $s.state == "pending") then "pending"
     elif $bad > 0 or ($s.state == "failure" or $s.state == "error") then "failed"
     elif ($runs | length) == 0 and ($statuses | length) == 0 then "none"
     else "ok" end')
-nruns=$(jq -r '.total_count' <<<"${checks}")
+nruns=$(jq -r '(.check_runs // []) | length' <<<"${checks}")
 case "${verdict}" in
     ok) log "checks on ${short}: ${nruns} run(s), all green" ;;
+    incomplete) log "checks on ${short} incomplete (${loaded_runs} of ${total_runs} loaded); not updating"; exit 0 ;;
     pending) log "checks on ${short} still running; not updating"; exit 0 ;;
-    failed) log "checks on ${short} failed:"; jq -r '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "  \(.name): \(.status)/\(.conclusion)"' <<<"${checks}"; exit 0 ;;
+    failed)
+        log "checks on ${short} failed:"
+        jq -r '.check_runs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "  \(.name): \(.status)/\(.conclusion)"' <<<"${checks}"
+        jq -r '.statuses[]? | select(.state == "failure" or .state == "error") | "  \(.context): \(.state)"' <<<"${status}"
+        exit 0
+        ;;
     *) log "no checks found for ${short}; not updating"; exit 0 ;;
 esac
 

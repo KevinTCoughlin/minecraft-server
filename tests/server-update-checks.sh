@@ -59,6 +59,7 @@ cat > "${WORK}/fakebin/curl" <<'FAKE'
 set -euo pipefail
 url="${*: -1}"
 case "$url" in
+    */check-runs*page=2*) printf '%s\n' "${FAKE_CHECKS_PAGE2_JSON}" ;;
     */check-runs*) printf '%s\n' "${FAKE_CHECKS_JSON:?}" ;;
     */status) printf '%s\n' "${FAKE_STATUS_JSON:?}" ;;
     */commits/*) echo '{"commit":{"message":"a change"}}' ;;
@@ -72,12 +73,13 @@ FAKE
 chmod 755 "${WORK}/fakebin/"* "${WORK}/mcbin/"*
 
 run_verdict() {
-    local checks_json=$1 status_json=$2
+    local checks_json=$1 status_json=$2 page2_json=${3:-'{"total_count":0,"check_runs":[]}'}
     env -u MC_LOCK -u XDG_STATE_HOME \
         HOME="$home" MC_WORLD=dev MC_UPDATES=1 MC_BIN="${WORK}/mcbin" \
         PATH="${WORK}/fakebin:${PATH}" \
         FAKE_DIGEST="$new_digest" FAKE_REVISION="$revision" \
         FAKE_CHECKS_JSON="$checks_json" FAKE_STATUS_JSON="$status_json" \
+        FAKE_CHECKS_PAGE2_JSON="$page2_json" \
         "$SCRIPT" --dry-run 2>&1
 }
 
@@ -105,10 +107,12 @@ grep -q 'all green' <<<"$out" \
 grep -q 'would back up' <<<"$out" \
     || fail "green check-runs with empty statuses did not reach dry-run summary: ${out}"
 
-# 4. Failed commit status blocks rollout.
+# 4. Failed commit status blocks rollout and logs the failing status context.
 out="$(run_verdict "$green_runs" '{"state":"failure","statuses":[{"state":"failure","context":"ci/build"}]}')"
 grep -q 'checks on abababa failed' <<<"$out" \
     || fail "failed commit status did not fail verdict: ${out}"
+grep -q 'ci/build: failure' <<<"$out" \
+    || fail "failed commit status did not log failing context: ${out}"
 
 # 5. Completed check runs with non-green conclusions (such as "stale" or null)
 # must fail closed instead of treating the commit as green.
@@ -133,5 +137,34 @@ allowed_runs='{"total_count":3,"check_runs":[{"name":"a","status":"completed","c
 out="$(run_verdict "$allowed_runs" '{"state":"pending","statuses":[]}')"
 grep -q 'all green' <<<"$out" \
     || fail "success/skipped/neutral check runs should pass verdict: ${out}"
+
+# 7. Failing check run on page 2 must be fetched and block rollout.
+paged_fail_p1='{"total_count":2,"check_runs":[{"name":"p1","status":"completed","conclusion":"success"}]}'
+paged_fail_p2='{"total_count":2,"check_runs":[{"name":"p2","status":"completed","conclusion":"failure"}]}'
+out="$(run_verdict "$paged_fail_p1" '{"state":"pending","statuses":[]}' "$paged_fail_p2")"
+grep -q 'checks on abababa failed' <<<"$out" \
+    || fail "failing check run on page 2 should fail verdict: ${out}"
+grep -q 'p2: completed/failure' <<<"$out" \
+    || fail "failing check run on page 2 was not logged: ${out}"
+if grep -q 'would back up' <<<"$out"; then
+    fail "failing check run on page 2 proceeded to rollout: ${out}"
+fi
+
+# 8. Truncated check-runs response (loaded < total_count) must fail closed.
+truncated_p1='{"total_count":2,"check_runs":[{"name":"p1","status":"completed","conclusion":"success"}]}'
+out="$(run_verdict "$truncated_p1" '{"state":"pending","statuses":[]}' "$empty_runs")"
+grep -q 'incomplete (1 of 2 loaded); not updating' <<<"$out" \
+    || fail "truncated check-runs response should fail closed: ${out}"
+if grep -q 'would back up' <<<"$out"; then
+    fail "truncated check-runs response proceeded to rollout: ${out}"
+fi
+
+# 9. All green across multiple pages proceeds to rollout.
+paged_ok_p2='{"total_count":2,"check_runs":[{"name":"p2","status":"completed","conclusion":"success"}]}'
+out="$(run_verdict "$paged_fail_p1" '{"state":"pending","statuses":[]}' "$paged_ok_p2")"
+grep -q '2 run(s), all green' <<<"$out" \
+    || fail "all-green paginated check runs should pass verdict: ${out}"
+grep -q 'would back up' <<<"$out" \
+    || fail "all-green paginated check runs did not reach dry-run summary: ${out}"
 
 echo "Server update check verdict tests passed"
