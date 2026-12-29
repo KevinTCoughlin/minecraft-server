@@ -352,6 +352,59 @@ grep -Fq "weekly copy weekly/daily-20260312-033000.tar.zst" <<<"${offsite_out}" 
 [[ -f "${DST_REMOTE}/weekly/daily-20260312-033000.tar.zst" ]] \
     || fail "mc-offsite weekly copy missing after DST spring-forward promotion"
 
+# Also verify mc-offsite (r2 target) fails closed when the archive upload fails,
+# even if a remote file of the same name and byte size already exists, and does
+# not upload a .sha256 sidecar for the failed upload.
+FAIL_HOME="${WORK}/fail-home"
+FAIL_REMOTE="${WORK}/fail-r2"
+FAIL_BIN="${WORK}/fail-bin"
+mkdir -p "${FAIL_HOME}/.config/mc-offsite" "${FAIL_REMOTE}/daily" "${FAIL_REMOTE}/weekly" "${FAIL_BIN}"
+cp "${UPLOAD_FILE}" "${FAIL_REMOTE}/daily/daily-20260312-033000.tar.zst"
+cat > "${FAIL_BIN}/rclone" <<'EOF'
+#!/usr/bin/env bash
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --retries|--low-level-retries|--s3-chunk-size|--s3-upload-concurrency|--bwlimit) shift 2 ;;
+        *) shift ;;
+    esac
+done
+cmd="$1"; shift
+case "$cmd" in
+    size) printf '{"count":1,"bytes":100}\n' ;;
+    copyto)
+        src="$1"; dst="$2"
+        if [[ "$dst" == */daily/daily-20260312-033000.tar.zst ]]; then
+            echo "simulated r2 upload error" >&2
+            exit 1
+        fi
+        mkdir -p "$(dirname "$dst")"
+        cp "$src" "$dst"
+        ;;
+    lsjson)
+        p="$1"
+        sz=$(stat -c %s "$p" 2>/dev/null || /usr/bin/stat -f %z "$p")
+        printf '[{"Size":%s}]\n' "$sz"
+        ;;
+    lsf) ls -1 "$1" 2>/dev/null || true ;;
+    deletefile) rm -f "$1" ;;
+    cat) cat "$1" ;;
+esac
+EOF
+chmod 755 "${FAIL_BIN}/rclone"
+if fail_out=$(HOME="${FAIL_HOME}" TZ=America/Los_Angeles \
+    MC_BACKUP_DIR="${DST_BACKUPS}" MC_LOCK="${WORK}/fail.lock" \
+    OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="${FAIL_REMOTE}" OFFSITE_MAX_AGE_H=999999 \
+    PATH="${FAIL_BIN}:${DST_BIN}:${SHIM_BIN}:${PATH}" \
+    bash "${OFFSITE}" 2>&1); then
+    fail "mc-offsite r2 unexpectedly succeeded when archive upload failed: ${fail_out}"
+fi
+grep -Fq "upload failed for daily/daily-20260312-033000.tar.zst" <<<"${fail_out}" \
+    || fail "expected upload failed error, got: ${fail_out}"
+[[ ! -e "${FAIL_REMOTE}/daily/daily-20260312-033000.tar.zst.sha256" ]] \
+    || fail "mc-offsite uploaded .sha256 sidecar after failed archive upload"
+grep -Fq "FAIL r2 " "${FAIL_HOME}/.local/state/mc-offsite/last" \
+    || fail "expected FAIL r2 status in state file"
+
 # 3. ShellCheck must pass cleanly (including SC2337 pipefail/grep -q checks) on
 #    the fixed ops scripts.
 if command -v shellcheck >/dev/null 2>&1; then

@@ -221,8 +221,13 @@ if (( MAX_GB > 0 && used + size > MAX_GB * 1024 * 1024 * 1024 )); then
     fail "bucket holds $((used / 1048576)) MiB; adding $((size / 1048576)) MiB would pass the ${MAX_GB} GiB cap (OFFSITE_MAX_GB)"
 fi
 echo "${sha}  ${file}" > "${STAGE}/${file}.sha256"
-rc copyto "${STAGE}/${file}" "${REMOTE}/daily/${file}" --s3-chunk-size 32M --s3-upload-concurrency 2 \
-    --bwlimit "${OFFSITE_BWLIMIT:-0}" --stats-one-line -v 2>&1 | tail -3 || true
+upload_out=""
+if ! upload_out=$(rc copyto "${STAGE}/${file}" "${REMOTE}/daily/${file}" --s3-chunk-size 32M --s3-upload-concurrency 2 \
+    --bwlimit "${OFFSITE_BWLIMIT:-0}" --stats-one-line -v 2>&1); then
+    [[ -z "${upload_out}" ]] || tail -3 <<<"${upload_out}" >&2
+    fail "upload failed for daily/${file}"
+fi
+[[ -z "${upload_out}" ]] || tail -3 <<<"${upload_out}"
 rc copyto "${STAGE}/${file}.sha256" "${REMOTE}/daily/${file}.sha256"
 remote_size=$(rc lsjson "${REMOTE}/daily/${file}" | jq -r '.[0].Size // empty')
 [[ "${remote_size}" == "${size}" ]] || fail "remote size '${remote_size}' != local ${size} for ${file}"
