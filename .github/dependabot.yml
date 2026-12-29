@@ -66,6 +66,11 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+    ignore:
+      # Dockerfile mixes eclipse-temurin:21-jdk (rp-engine Gradle 8 stage) and
+      # 25-*; grouped semver-major bumps fail in Dependabot with "No files changed!".
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
     groups:
       docker:
         patterns: ["*"]
