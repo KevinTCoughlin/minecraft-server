@@ -145,9 +145,11 @@ FAKE
 chmod 755 "${WORK}/fakebin/"* "${WORK}/mcbin/"*
 
 # Case 1: Large CRLF checksums asset, spaced MC_BACKUP_DIR, and version with literal dot
-# where an earlier log line matches regex v1.2.3 (v1x2x3) before literal v1.2.3.
+# where earlier log lines match regex v1.2.3 (v1x2x3) and prefix v1.2.3 (v1.2.3-alpha.1)
+# before exact literal v1.2.3.
 cat > "${data}/logs/latest.log" <<'EOF'
 [00:00:00] [Server thread/INFO]: [DeathBanPro] Enabling DeathBanPro v1x2x3
+[00:00:00] [Server thread/INFO]: [DeathBanPro] Enabling DeathBanPro v1.2.3-alpha.1
 [00:00:01] [Server thread/INFO]: [DeathBanPro] Enabling DeathBanPro v1.2.3
 [00:00:02] [Server thread/INFO]: Done (1.234s)! For help, type "help"
 EOF
@@ -168,6 +170,9 @@ grep -Fq 'Enabling DeathBanPro v1.2.3' <<<"$out" \
     || fail "post-restart log did not match literal v1.2.3: ${out}"
 if grep -Fq 'Enabling DeathBanPro v1x2x3' <<<"$out"; then
     fail "post-restart log matched regex v1x2x3 instead of literal v1.2.3: ${out}"
+fi
+if grep -Fq 'Enabling DeathBanPro v1.2.3-alpha.1' <<<"$out"; then
+    fail "post-restart log matched prefix v1.2.3-alpha.1 instead of exact v1.2.3: ${out}"
 fi
 remaining=$(find "$backups" -maxdepth 1 -name 'pre-plugin-*.tar.zst' | wc -l | tr -d ' ')
 [[ "$remaining" -eq 7 ]] \

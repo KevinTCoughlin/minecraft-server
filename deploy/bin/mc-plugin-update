@@ -132,12 +132,40 @@ log "placed ${jar}; restarting"
 
 plugin_ok() {
     local logf="${MC_DATA}/logs/latest.log"
-    grep -Fq -- "Enabling ${NAME} v${version}" "${logf}" \
+    awk -v needle="Enabling ${NAME} v${version}" '
+        {
+            sub(/\r$/, "")
+            line = $0
+            while ((pos = index(line, needle)) > 0) {
+                rest = substr(line, pos + length(needle))
+                if (rest == "" || rest ~ /^[[:space:]]/) {
+                    found = 1
+                    exit
+                }
+                line = rest
+            }
+        }
+        END { exit !found }
+    ' "${logf}" \
         && ! grep -qE "Error occurred while enabling ${NAME}|Could not load '.*${NAME}|Disabling ${NAME}" "${logf}"
 }
 
 if mc_restart_healthy && plugin_ok; then
-    log "$(grep -Fm1 -- "Enabling ${NAME} v${version}" "${MC_DATA}/logs/latest.log")"
+    log "$(awk -v needle="Enabling ${NAME} v${version}" '
+        {
+            orig = $0
+            sub(/\r$/, "", orig)
+            line = orig
+            while ((pos = index(line, needle)) > 0) {
+                rest = substr(line, pos + length(needle))
+                if (rest == "" || rest ~ /^[[:space:]]/) {
+                    print orig
+                    exit
+                }
+                line = rest
+            }
+        }
+    ' "${MC_DATA}/logs/latest.log")"
     printf '%s %s %s\n' "$(date -Is)" "${tag}" "${got}" >> "${STATE_DIR}/history"
     log "${NAME} ${version} installed and enabled"
     exit 0
