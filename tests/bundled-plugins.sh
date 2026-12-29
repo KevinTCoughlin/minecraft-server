@@ -249,7 +249,12 @@ case "\${1:-}" in
         cat > "\${3}/gradlew" <<'GR'
 #!/usr/bin/env bash
 echo "fake-paintball-gradlew-ran"
-exit 43
+mkdir -p build/libs
+python3 - <<'PYTHON'
+import zipfile
+with zipfile.ZipFile("build/libs/RPE-paintball-${pb_version}.jar", "w") as jar:
+    jar.writestr("plugin.yml", "name: RPEPaintball\nversion: ${pb_version}\n")
+PYTHON
 GR
         chmod 755 "\${3}/gradlew"
         ;;
@@ -271,16 +276,19 @@ if [[ ! -f "${partial_out}/${rp_jar}" ]]; then
     cat "$pb_out" >&2
     fail "fetch-bundled-plugins --only paintball deleted ENGINE_JAR from --out"
 fi
-if ! grep -Fq 'fake-paintball-gradlew-ran' "$pb_out"; then
+if [[ "$pb_rc" != 0 ]] || ! grep -Fq 'fake-paintball-gradlew-ran' "$pb_out"; then
     cat "$pb_out" >&2
     fail "fetch-bundled-plugins --only paintball did not keep ENGINE_JAR and invoke gradlew (rc=${pb_rc})"
 fi
 
-printf 'paintball-jar\n' > "${partial_out}/RPE-paintball-${pb_version}.jar"
+# The preserved engine has never been built against this lock.
 eng_out="${WORK}/fetch-engine-keep-pb.out"
 JAVA21_HOME="" JAVA_HOME_21_X64="" JAVA_HOME="$fake_jdk21" \
     PATH="${fake_bin}:${PATH}" \
     "$FETCH_SCRIPT" --out "$partial_out" --only engine >"$eng_out" 2>&1 || true
+if [[ -f "${partial_out}/${rp_jar}" ]]; then
+    fail "Paintball build marked the preserved engine as current"
+fi
 if [[ ! -f "${partial_out}/RPE-paintball-${pb_version}.jar" ]]; then
     cat "$eng_out" >&2
     fail "fetch-bundled-plugins --only engine deleted existing Paintball jar from --out"

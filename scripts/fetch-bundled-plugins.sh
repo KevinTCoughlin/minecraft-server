@@ -271,17 +271,23 @@ fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 lock_id=$(sha256_of "$LOCK_FILE")
-engines=$(jar_count 'RPEngine-*.jar')
-paintball_jars=$(jar_count 'RPE-paintball-*.jar')
-cache_ok=0
-if [[ -f "${OUT}/.stamp" && "$(cat "${OUT}/.stamp")" == "$lock_id" && -f "${OUT}/.bundled-replace" ]]; then
-    case "$ONLY" in
-        engine) [[ "$engines" == "1" ]] && cache_ok=1 ;;
-        paintball) [[ "$paintball_jars" == "1" ]] && cache_ok=1 ;;
-        all) [[ "$engines" == "1" && "$paintball_jars" == "1" ]] && cache_ok=1 ;;
-    esac
+# A partial build preserves the other jar without verifying its lock.
+targets=(engine paintball)
+if [[ "$ONLY" != all ]]; then
+    targets=("$ONLY")
 fi
-if [[ "$cache_ok" -eq 1 ]]; then
+cache_ok=1
+for target in "${targets[@]}"; do
+    stamp="${OUT}/.stamp-${target}"
+    case "$target" in
+        engine) pattern='RPEngine-*.jar' ;;
+        paintball) pattern='RPE-paintball-*.jar' ;;
+    esac
+    if [[ ! -f "$stamp" || "$(cat "$stamp")" != "$lock_id" || "$(jar_count "$pattern")" != 1 ]]; then
+        cache_ok=0
+    fi
+done
+if [[ "$cache_ok" -eq 1 && -f "${OUT}/.bundled-replace" ]]; then
     echo "Bundled plugins already match ${LOCK_FILE}"
     exit 0
 fi
@@ -294,6 +300,9 @@ printf '%s\n' "$REPLACE_GLOBS" | tr ' ' '\n' | while IFS= read -r glob; do
     fi
 done
 
+for target in "${targets[@]}"; do
+    rm -f "${OUT}/.stamp-${target}"
+done
 case "$ONLY" in
     engine)
         find "$OUT" -maxdepth 1 -type f \( -name 'RPEngine-*.jar' -o -name 'rp-engine-*.jar' -o -name '*.part' \) -delete
@@ -422,5 +431,7 @@ fi
     printf '%s\n' "$REPLACE_GLOBS" | tr ' ' '\n'
 } > "${OUT}/.bundled-replace"
 chmod 644 "${OUT}/.bundled-replace"
-printf '%s\n' "$lock_id" > "${OUT}/.stamp"
+for target in "${targets[@]}"; do
+    printf '%s\n' "$lock_id" > "${OUT}/.stamp-${target}"
+done
 echo "Bundled plugins written to ${OUT}"
