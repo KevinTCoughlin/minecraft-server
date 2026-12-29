@@ -431,7 +431,7 @@ Optional variables `MC_HEALTH_JAVA_PORT` (default `25565`) and `MC_HEALTH_BEDROC
 
 ### Server won't start
 
-1. Check Java version: `java -version` (requires 21+)
+1. Check Java version: `java -version` (requires 25+)
 2. Check if port 25565 is available: `lsof -i :25565`
 3. Check server logs: `tail -f server/logs/latest.log`
 
@@ -461,6 +461,11 @@ Optional variables `MC_HEALTH_JAVA_PORT` (default `25565`) and `MC_HEALTH_BEDROC
 - Player data, logs, cache
 - ops.json, whitelist.json
 - Build outputs
+
+## Related Projects
+
+- **[MC Dad Server](https://github.com/KevinTCoughlin/mc-dad-server)** ([landing page](https://kevintcoughlin.com/mc-dad-server/)) — One-binary Paper 26.3 installer and container image for busy parents, with Geyser + Floodgate Bedrock cross-play, Parkour maps, and playit.gg tunneling out of the box.
+- **[DeathBan Pro](https://github.com/KevinTCoughlin/deathban-pro)** ([landing page](https://kevintcoughlin.com/deathban-pro/)) — Hardcore-style escalating temporary death bans, shared team life pools, PlaceholderAPI scoreboard placeholders, and Discord webhooks for Paper 26.3.
 
 ## License
 
