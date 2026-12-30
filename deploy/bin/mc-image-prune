@@ -333,10 +333,8 @@ NF < 5 { next }
     seen[repo] = 1
     if (in_use == 1) used[repo] = 1
     if (pin == 1 && in_use == 0) {
-        if (!(repo in pin_created) || created > pin_created[repo]) {
-            pin_created[repo] = created
-            pin_id[repo] = id
-        }
+        pinned_repo[repo] = 1
+        print id
     }
     if (in_use == 0) {
         if (!(repo in free_created) || created > free_created[repo]) {
@@ -347,9 +345,7 @@ NF < 5 { next }
 }
 END {
     for (repo in seen) {
-        if ((repo in pin_id) && pin_id[repo] != "")
-            print pin_id[repo]
-        else if ((repo in used) && (repo in free_id) && free_id[repo] != "")
+        if (!(repo in pinned_repo) && (repo in used) && (repo in free_id) && free_id[repo] != "")
             print free_id[repo]
     }
 }
