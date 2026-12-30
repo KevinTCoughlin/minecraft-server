@@ -444,22 +444,25 @@ parse_mspt_1m() {
                 # with either prefix labels ("1m 12/5/95") or postfix labels
                 # ("12/5/95 (1m), 18/8/95 (5s)" or "12/5/95 (1m) 18/8/95 (5s)").
                 if (!is_header) {
-                    if (count > 1 && match(prefix, /[,;|]/)) {
-                        prev_post = substr(prefix, 1, RSTART - 1)
-                        cur_pre = substr(prefix, RSTART + 1)
-                        if (prev_post ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
-                            labeled = triplet_avg(trips[count - 1])
+                    if (count > 1) {
+                        prev_post = ""
+                        cur_pre = prefix
+                        while (match(cur_pre, /^[[:space:]]*(\([^)]*\)|\[[^\]]*\])/)) {
+                            prev_post = prev_post substr(cur_pre, RSTART, RLENGTH)
+                            cur_pre = substr(cur_pre, RSTART + RLENGTH)
                         }
-                        if (cur_pre ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
-                            labeled = triplet_avg(trips[count])
+                        if (match(cur_pre, /[,;|]/)) {
+                            prev_post = prev_post substr(cur_pre, 1, RSTART - 1)
+                            cur_pre = substr(cur_pre, RSTART + 1)
                         }
-                    } else if (count > 1 && match(prefix, /^[[:space:]]*[\(\[][^)\]]*[\)\]]/)) {
-                        prev_post = substr(prefix, RSTART, RLENGTH)
-                        cur_pre = substr(prefix, RSTART + RLENGTH)
-                        if (prev_post ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
-                            labeled = triplet_avg(trips[count - 1])
-                        }
-                        if (cur_pre ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+                        if (prev_post != "") {
+                            if (prev_post ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+                                labeled = triplet_avg(trips[count - 1])
+                            }
+                            if (cur_pre ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
+                                labeled = triplet_avg(trips[count])
+                            }
+                        } else if (cur_pre ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
                             labeled = triplet_avg(trips[count])
                         }
                     } else if (prefix ~ /(^|[^0-9A-Za-z])1m([^0-9A-Za-z]|$)/) {
