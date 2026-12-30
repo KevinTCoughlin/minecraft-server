@@ -223,6 +223,21 @@ grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT par
 write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 1m | 18/8/95 5s'
 expect_verdict "$mspt_work" ACCEPT
 grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed bare pipe-separated postfix 1m label"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 (avg, 1m) 18/8/95 (avg, 5s)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed comma-containing parenthesized postfix 1m label"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 (avg; 1m) | 18/8/95 (avg; 5s)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed semicolon-containing parenthesized postfix 1m label"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 [avg, 1m] 18/8/95 [avg, 5s]'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed comma-containing bracketed postfix 1m label"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 (avg) (1m) 18/8/95 (avg) (5s)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed consecutive parenthesized postfix 1m labels"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 (avg, 5s), 1m 18/8/95'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 18 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed prefix 1m label after comma-containing postfix group"
 
 missing_work="$TMP/sum-missing"
 mkdir -p "$missing_work"
