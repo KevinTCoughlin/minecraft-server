@@ -47,6 +47,11 @@ cat > "${home}/.local/state/mc-server-update/minecraft-dev.container.prev" <<'EO
 Image=ghcr.io/kevintcoughlin/minecraft-server:sha-prev1
   # Image=ghcr.io/kevintcoughlin/minecraft-server:sha-prevcomment
 EOF
+# A second .prev pin in the same repository (e.g. another world) must also be kept.
+cat > "${home}/.local/state/mc-server-update/minecraft-second.container.prev" <<'EOF'
+[Container]
+Image=ghcr.io/kevintcoughlin/minecraft-server:sha-prev2
+EOF
 
 now=$(date +%s)
 day=86400
@@ -55,6 +60,8 @@ jq -n --argjson now "$now" --argjson day "$day" '[
     Created: ($now - $day), Size: 1000, Containers: 1},
   {Id: "sha256:prev1", Names: ["ghcr.io/kevintcoughlin/minecraft-server:sha-prev1"],
     Created: ($now - 20 * $day), Size: 1000, Containers: 0},
+  {Id: "sha256:prev2", Names: ["ghcr.io/kevintcoughlin/minecraft-server:sha-prev2"],
+    Created: ($now - 30 * $day), Size: 1000, Containers: 0},
   {Id: "sha256:commented", Names: ["ghcr.io/kevintcoughlin/minecraft-server:sha-commented"],
     Created: ($now - 40 * $day), Size: 1000, Containers: 0},
   {Id: "sha256:otherkey", Names: ["ghcr.io/kevintcoughlin/minecraft-server:sha-otherkey"],
@@ -98,7 +105,7 @@ for drop in sha-commented sha-otherkey sha-envkey sha-prevcomment; do
     grep -F "$drop" <<<"$would" >/dev/null \
         || fail "non-Image= or commented line protected ${drop} from pruning: ${out}"
 done
-for keep in sha-current1 sha-prev1 sha-spaced; do
+for keep in sha-current1 sha-prev1 sha-prev2 sha-spaced; do
     if grep -F "$keep" <<<"$would" >/dev/null; then
         fail "active/rollback Image= reference ${keep} was scheduled for removal: ${out}"
     fi
