@@ -32,6 +32,9 @@ if [ "${1:-}" = "-version" ]; then
     if [ "${FAKE_JAVA_VER:-}" = "25-ea" ]; then
         echo "Picked up JAVA_TOOL_OPTIONS: -Xmx1g" >&2
         echo 'WARNING: Unsupported class file version "21"' >&2
+    elif [ "${FAKE_JAVA_VER:-}" = "diag-only" ]; then
+        echo 'Picked up JAVA_TOOL_OPTIONS: -Dfoo="25"' >&2
+        exit 1
     fi
     printf 'openjdk version "%s" 2025-09-16\n' "${FAKE_JAVA_VER:-25.0.1}" >&2
     echo 'OpenJDK Runtime Environment (build 25)' >&2
@@ -91,6 +94,21 @@ bad_out="$(
 [[ "$rc" -ne 0 ]] || fail "expected non-zero exit for unparseable Java version"
 grep -q 'Unable to determine Java major version' <<<"$bad_out" \
     || fail "expected clean parse error for unknown Java version: ${bad_out}"
+
+# Test 4: Diagnostic-only output with quoted digits and no version banner must fail.
+rm -f "$WORK_DIR/server/server.pid" "$args_log"
+rc=0
+diag_out="$(
+    JAVA_HOME="" \
+    PATH="$WORK_DIR/fakebin:$PATH" \
+    FAKE_JAVA_VER="diag-only" \
+    FAKE_JAVA_ARGS="$args_log" \
+    "$BASH_BIN" "$WORK_DIR/scripts/start.sh" 2>&1
+)" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "expected non-zero exit for diagnostic-only Java output with quoted digits"
+grep -q 'Unable to determine Java major version' <<<"$diag_out" \
+    || fail "expected clean parse error for diagnostic-only Java output: ${diag_out}"
+[[ ! -s "$args_log" ]] || fail "fake java should not have been launched on diagnostic-only output"
 
 # Static portability guard: no Bash 4+ case-modification expansions in start.sh.
 if grep -Eq '\$\{[A-Za-z_][A-Za-z0-9_]*(\^\^|,,|\^|,)\}' < <(grep -v '^[[:space:]]*#' "$ROOT_DIR/scripts/start.sh"); then
