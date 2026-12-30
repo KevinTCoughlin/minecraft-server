@@ -384,6 +384,9 @@ expect_memory_error "4GB" "single letter"
 expect_memory_error "4096" "no unit"
 expect_memory_error "lots" "not a memory setting"
 expect_memory_error "1.5G" "decimal"
+expect_memory_error "100.001%" "over 100%"
+expect_memory_error "100.0001%" "over 100%"
+expect_memory_error "184467440737095517%" "over 100%"
 
 if command -v java >/dev/null 2>&1; then
     java_major=$(java -version 2>&1 | head -n1 | cut -d'"' -f2 | cut -d. -f1)

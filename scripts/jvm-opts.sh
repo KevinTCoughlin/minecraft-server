@@ -297,11 +297,17 @@ classify_memory() {
     fi
     if [[ "$lower" =~ ^[0-9]+%$ || "$lower" =~ ^[0-9]+\.[0-9]+%$ ]]; then
         local pct="${lower%\%}"
-        local basis
-        basis=$(percent_to_basis "$pct")
-        if ((basis > 10000)); then
+        local whole="${pct%%.*}" frac=""
+        if [[ "$pct" == *.* ]]; then
+            frac="${pct#*.}"
+        fi
+        whole="${whole#"${whole%%[!0]*}"}"
+        [[ -n "$whole" ]] || whole="0"
+        if ((${#whole} > 3)) || ((10#$whole > 100)) || { ((10#$whole == 100)) && [[ "$frac" =~ [1-9] ]]; }; then
             die_memory "MEMORY=${value} is over 100%. Use a percentage from 1% to 100% (for example 75%), a size such as 4G, or auto."
         fi
+        local basis
+        basis=$(percent_to_basis "$pct")
         if ((basis <= 0)); then
             die_memory "MEMORY=${value} is not a usable percentage. Use a percentage from 1% to 100% (for example 75%), a size such as 4G, or auto."
         fi
