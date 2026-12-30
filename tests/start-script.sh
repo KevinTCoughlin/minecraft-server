@@ -128,6 +128,21 @@ grep -q 'Unable to determine Java major version' <<<"$diag_digits_out" \
     || fail "expected clean parse error for digit-prefixed diagnostic output: ${diag_digits_out}"
 [[ ! -s "$args_log" ]] || fail "fake java should not have been launched on digit-prefixed diagnostic output"
 
+# Test 6: Legacy Java 8 version string ("1.8.0_402") must report major version 8, not 1.
+rm -f "$WORK_DIR/server/server.pid" "$args_log"
+rc=0
+java8_out="$(
+    JAVA_HOME="" \
+    PATH="$WORK_DIR/fakebin:$PATH" \
+    FAKE_JAVA_VER="1.8.0_402" \
+    FAKE_JAVA_ARGS="$args_log" \
+    "$BASH_BIN" "$WORK_DIR/scripts/start.sh" 2>&1
+)" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "expected non-zero exit for Java 8 (1.8.0_402)"
+grep -q 'Found Java 8' <<<"$java8_out" \
+    || fail "expected 'Found Java 8' for 1.8.0_402, got: ${java8_out}"
+[[ ! -s "$args_log" ]] || fail "fake java should not have been launched on Java 8"
+
 # Static portability guard: no Bash 4+ case-modification expansions in start.sh.
 if grep -Eq '\$\{[A-Za-z_][A-Za-z0-9_]*(\^\^|,,|\^|,)\}' < <(grep -v '^[[:space:]]*#' "$ROOT_DIR/scripts/start.sh"); then
     fail "scripts/start.sh contains Bash 4+ case-modification expansion"

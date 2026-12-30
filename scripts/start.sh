@@ -74,7 +74,11 @@ JAVA_VERSION_LINE=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$JAVA
 JAVA_VERSION=""
 if [[ -n "$JAVA_VERSION_LINE" ]]; then
     JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
-    JAVA_VERSION=$(printf '%s\n' "$JAVA_VERSION_STR" | grep -oE '^[0-9]+' || true)
+    if [[ "$JAVA_VERSION_STR" =~ ^1\.([0-9]+) ]]; then
+        JAVA_VERSION="${BASH_REMATCH[1]}"
+    elif [[ "$JAVA_VERSION_STR" =~ ^([0-9]+) ]]; then
+        JAVA_VERSION="${BASH_REMATCH[1]}"
+    fi
 else
     JAVA_VERSION_STR=$(head -n1 <<< "$JAVA_OUTPUT")
 fi
@@ -82,6 +86,7 @@ if [[ -z "$JAVA_VERSION" ]]; then
     log_error "Unable to determine Java major version from: ${JAVA_VERSION_STR:-unknown}"
     exit 1
 fi
+JAVA_VERSION=$((10#$JAVA_VERSION))
 if [[ "$JAVA_VERSION" -lt "$REQUIRED_JAVA" ]]; then
     log_error "Java ${REQUIRED_JAVA} or later is required. Found Java $JAVA_VERSION"
     exit 1
