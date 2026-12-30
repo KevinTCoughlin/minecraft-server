@@ -115,6 +115,15 @@ old_out="$(run_setup \
 grep -Fq 'Java 25+ required (found Java 21)' <<<"$old_out" \
     || fail "unexpected message for Java 21: ${old_out}"
 
+# Test 5: Diagnostic-only output starting with digits and no version banner must fail.
+rc=0
+diag_out="$(run_setup \
+    "PATH=$WORK_DIR/fakebin:$PATH" \
+    "FAKE_JAVA_RAW=2026-12-29 ERROR: failed to start JVM")" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "expected non-zero exit for diagnostic-only java -version starting with digits"
+grep -Fq 'Unable to determine Java major version' <<<"$diag_out" \
+    || fail "expected explicit parse error for digit-prefixed diagnostic output, got: ${diag_out}"
+
 if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s bash "$ROOT_DIR/setup.sh" "${BASH_SOURCE[0]}"
 fi

@@ -71,12 +71,13 @@ fi
 # Java may print diagnostics before its version banner.
 JAVA_OUTPUT=$("$JAVA_CMD" -version 2>&1 || true)
 JAVA_VERSION_LINE=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$JAVA_OUTPUT" || true)
+JAVA_VERSION=""
 if [[ -n "$JAVA_VERSION_LINE" ]]; then
     JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
+    JAVA_VERSION=$(printf '%s\n' "$JAVA_VERSION_STR" | grep -oE '^[0-9]+' || true)
 else
     JAVA_VERSION_STR=$(head -n1 <<< "$JAVA_OUTPUT")
 fi
-JAVA_VERSION=$(printf '%s\n' "$JAVA_VERSION_STR" | grep -oE '^[0-9]+' || true)
 if [[ -z "$JAVA_VERSION" ]]; then
     log_error "Unable to determine Java major version from: ${JAVA_VERSION_STR:-unknown}"
     exit 1

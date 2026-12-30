@@ -35,6 +35,9 @@ if [ "${1:-}" = "-version" ]; then
     elif [ "${FAKE_JAVA_VER:-}" = "diag-only" ]; then
         echo 'Picked up JAVA_TOOL_OPTIONS: -Dfoo="25"' >&2
         exit 1
+    elif [ "${FAKE_JAVA_VER:-}" = "diag-digits" ]; then
+        echo '2026-12-29 ERROR: failed to start JVM' >&2
+        exit 1
     fi
     printf 'openjdk version "%s" 2025-09-16\n' "${FAKE_JAVA_VER:-25.0.1}" >&2
     echo 'OpenJDK Runtime Environment (build 25)' >&2
@@ -109,6 +112,21 @@ diag_out="$(
 grep -q 'Unable to determine Java major version' <<<"$diag_out" \
     || fail "expected clean parse error for diagnostic-only Java output: ${diag_out}"
 [[ ! -s "$args_log" ]] || fail "fake java should not have been launched on diagnostic-only output"
+
+# Test 5: Diagnostic-only output starting with digits and no version banner must fail.
+rm -f "$WORK_DIR/server/server.pid" "$args_log"
+rc=0
+diag_digits_out="$(
+    JAVA_HOME="" \
+    PATH="$WORK_DIR/fakebin:$PATH" \
+    FAKE_JAVA_VER="diag-digits" \
+    FAKE_JAVA_ARGS="$args_log" \
+    "$BASH_BIN" "$WORK_DIR/scripts/start.sh" 2>&1
+)" || rc=$?
+[[ "$rc" -ne 0 ]] || fail "expected non-zero exit for diagnostic-only Java output starting with digits"
+grep -q 'Unable to determine Java major version' <<<"$diag_digits_out" \
+    || fail "expected clean parse error for digit-prefixed diagnostic output: ${diag_digits_out}"
+[[ ! -s "$args_log" ]] || fail "fake java should not have been launched on digit-prefixed diagnostic output"
 
 # Static portability guard: no Bash 4+ case-modification expansions in start.sh.
 if grep -Eq '\$\{[A-Za-z_][A-Za-z0-9_]*(\^\^|,,|\^|,)\}' < <(grep -v '^[[:space:]]*#' "$ROOT_DIR/scripts/start.sh"); then

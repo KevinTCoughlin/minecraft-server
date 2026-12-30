@@ -177,6 +177,33 @@ if ! grep -Fq "does not run on Java 25" "$err_file"; then
     fail "fetch-bundled-plugins did not parse Java 25 across JAVA_TOOL_OPTIONS diagnostic line"
 fi
 
+# Diagnostic-only output mentioning version "21" without a version banner must be rejected.
+fake_jdk_diag="${WORK}/jdk-diag"
+diag_bin="${WORK}/diag-bin"
+mkdir -p "${fake_jdk_diag}/bin" "${diag_bin}"
+cat > "${fake_jdk_diag}/bin/java" <<'EOF'
+#!/usr/bin/env bash
+printf 'WARNING: unsupported version "21" requested\n' >&2
+exit 1
+EOF
+cat > "${diag_bin}/git" <<'EOF'
+#!/usr/bin/env bash
+echo "unexpected git invocation for diagnostic-only java -version" >&2
+exit 99
+EOF
+chmod 755 "${fake_jdk_diag}/bin/java" "${diag_bin}/git"
+
+err_file="${WORK}/fetch-jdk-diag.err"
+if JAVA21_HOME="" JAVA_HOME_21_X64="" JAVA_HOME="$fake_jdk_diag" \
+    PATH="${diag_bin}:${PATH}" \
+    "$FETCH_SCRIPT" --out "$fetch_out" --only engine >/dev/null 2>"$err_file"; then
+    fail "fetch-bundled-plugins accepted diagnostic-only java -version output"
+fi
+if ! grep -Fq "Could not read a Java version" "$err_file"; then
+    cat "$err_file" >&2
+    fail "fetch-bundled-plugins did not reject diagnostic-only java -version output"
+fi
+
 cat > "${fake_jdk21}/bin/java" <<'EOF'
 #!/usr/bin/env bash
 printf 'Picked up JAVA_TOOL_OPTIONS: -Xmx512m\n' >&2
