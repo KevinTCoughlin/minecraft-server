@@ -601,4 +601,32 @@ grep -q '^SERVER_PORT=25568$' "$EA_WORK/run.env" || fail "SERVER_PORT=025568 was
 grep -Fq 'JAVA_VERSION=openjdk version "25-ea" 2025-09-16' "$EA_WORK/run.env" \
     || fail "JAVA_VERSION did not record the openjdk version banner"
 
+# Diagnostic-only output with quoted digits and no version banner must be rejected.
+STUB_JAVA_DIAG="$TMP/java-diag-stub"
+cat > "$STUB_JAVA_DIAG" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-version" ]]; then
+    echo 'Picked up JAVA_TOOL_OPTIONS: -Dfoo="25"' >&2
+    exit 1
+fi
+exit 1
+EOF
+chmod +x "$STUB_JAVA_DIAG"
+rc=0
+diag_out=$(
+    env \
+        SERVER_DIR="$SERVER_EMPTY" \
+        JAVA_CMD="$STUB_JAVA_DIAG" \
+        JCMD_CMD="$STUB_JCMD" \
+        "$MEASURE" measure \
+        --world "$TMP/src" \
+        --work-dir "$TMP/diag-work" \
+        --paper-jar "$JAR" \
+        --warmup 1 --soak 1 --sample-interval 30 \
+        --min-ram 512M --max-ram 512M 2>&1
+) || rc=$?
+[[ "$rc" -ne 0 ]] || fail "diagnostic-only java -version with quoted digits was accepted"
+grep -Fq 'Java 25 or later is required' <<<"$diag_out" \
+    || fail "unexpected error for diagnostic-only java -version: ${diag_out}"
+
 echo "Compact object header harness checks passed"

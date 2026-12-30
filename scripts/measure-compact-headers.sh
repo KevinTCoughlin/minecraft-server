@@ -810,9 +810,8 @@ java_version_banner() {
 java_major_version() {
     local raw="" ver="" major=""
     raw=$(java_version_banner)
-    if [[ "$raw" == *\"*\"* ]]; then
-        ver=${raw#*\"}
-        ver=${ver%%\"*}
+    if [[ "$raw" =~ ^[[:space:]]*(openjdk|java)\ version\ \"([^\"]+)\" ]]; then
+        ver="${BASH_REMATCH[2]}"
         major=$(printf '%s\n' "$ver" | grep -oE '^[0-9]+' || true)
     fi
     printf '%s\n' "$major"
