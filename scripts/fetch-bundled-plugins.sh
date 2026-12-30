@@ -92,9 +92,8 @@ java_major() {
     local bin="$1"
     local line version_str major=""
     line=$(java_version_line "$bin")
-    if [[ "$line" == *'version "'* ]]; then
-        version_str="${line#*version \"}"
-        version_str="${version_str%%\"*}"
+    if [[ "$line" =~ ^[[:space:]]*(openjdk|java)\ version\ \"([^\"]+)\" ]]; then
+        version_str="${BASH_REMATCH[2]}"
         if [[ "$version_str" =~ ^1\.([0-9]+) ]]; then
             major="${BASH_REMATCH[1]}"
         elif [[ "$version_str" =~ ^([0-9]+) ]]; then

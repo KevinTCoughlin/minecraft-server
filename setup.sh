@@ -58,18 +58,18 @@ fi
 
 JAVA_OUTPUT=$(java -version 2>&1 || true)
 JAVA_VERSION_LINE=$(grep -Em1 '^[[:space:]]*(openjdk|java) version "' <<< "$JAVA_OUTPUT" || true)
+JAVA_VERSION_STR=""
+JAVA_VER=""
 if [[ -n "$JAVA_VERSION_LINE" ]]; then
     JAVA_VERSION_STR=$(cut -d'"' -f2 <<< "$JAVA_VERSION_LINE")
+    # Extract leading numeric major version (e.g., "25" from "25.0.1" or "25-ea", "8" from "1.8.0_402")
+    if [[ "$JAVA_VERSION_STR" =~ ^1\.([0-9]+) ]]; then
+        JAVA_VER="${BASH_REMATCH[1]}"
+    elif [[ "$JAVA_VERSION_STR" =~ ^([0-9]+) ]]; then
+        JAVA_VER="${BASH_REMATCH[1]}"
+    fi
 else
     JAVA_VERSION_STR=$(head -n1 <<< "$JAVA_OUTPUT")
-fi
-# Extract leading numeric major version (e.g., "25" from "25.0.1" or "25-ea", "8" from "1.8.0_402")
-if [[ "$JAVA_VERSION_STR" =~ ^1\.([0-9]+) ]]; then
-    JAVA_VER="${BASH_REMATCH[1]}"
-elif [[ "$JAVA_VERSION_STR" =~ ^([0-9]+) ]]; then
-    JAVA_VER="${BASH_REMATCH[1]}"
-else
-    JAVA_VER=""
 fi
 JAVA_VENDOR=$(grep -i "runtime" <<< "$JAVA_OUTPUT" || true)
 
