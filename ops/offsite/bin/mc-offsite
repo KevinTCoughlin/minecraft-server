@@ -257,9 +257,11 @@ if ((make_weekly)); then
 fi
 
 prune() {
-    local dir=$1 keep=$2 f
-    local -a old
-    mapfile -t old < <(rc lsf "${REMOTE}/${dir}/" 2>/dev/null | grep -E '\.tar\.zst(\.gpg)?$' | sort -r | tail -n +$((keep + 1)))
+    local dir=$1 keep=$2 f listing
+    local -a old=()
+    listing=$(rc lsf "${REMOTE}/${dir}/") \
+        || fail "cannot list ${REMOTE}/${dir}/ for pruning"
+    mapfile -t old < <(printf '%s\n' "${listing}" | grep -E '\.tar\.zst(\.gpg)?$' | sort -r | tail -n +$((keep + 1)) || true)
     for f in "${old[@]}"; do
         [[ -n "${f}" ]] || continue
         rc deletefile "${REMOTE}/${dir}/${f}" \
