@@ -216,7 +216,8 @@ if [[ "${TARGET}" == ssh ]]; then
 fi
 
 # 3b. R2: guard on bucket size, upload, verify size, sidecar checksum, weekly copy, retention.
-used=$(rc size "${REMOTE}" --json | jq -r '.bytes // 0')
+used=$(rc size "${REMOTE}" --json | jq -r '.bytes // 0') || fail "cannot read bucket size for ${REMOTE}"
+[[ "${used}" =~ ^[0-9]+$ ]] || fail "invalid bucket size '${used}' for ${REMOTE}"
 if (( MAX_GB > 0 && used + size > MAX_GB * 1024 * 1024 * 1024 )); then
     fail "bucket holds $((used / 1048576)) MiB; adding $((size / 1048576)) MiB would pass the ${MAX_GB} GiB cap (OFFSITE_MAX_GB)"
 fi
@@ -228,11 +229,14 @@ if ! upload_out=$(rc copyto "${STAGE}/${file}" "${REMOTE}/daily/${file}" --s3-ch
     fail "upload failed for daily/${file}"
 fi
 [[ -z "${upload_out}" ]] || tail -3 <<<"${upload_out}"
-rc copyto "${STAGE}/${file}.sha256" "${REMOTE}/daily/${file}.sha256"
-remote_size=$(rc lsjson "${REMOTE}/daily/${file}" | jq -r '.[0].Size // empty')
+rc copyto "${STAGE}/${file}.sha256" "${REMOTE}/daily/${file}.sha256" \
+    || fail "upload failed for daily/${file}.sha256"
+remote_size=$(rc lsjson "${REMOTE}/daily/${file}" | jq -r '.[0].Size // empty') \
+    || fail "cannot verify remote size for daily/${file}"
 [[ "${remote_size}" == "${size}" ]] || fail "remote size '${remote_size}' != local ${size} for ${file}"
 if [[ "${OFFSITE_VERIFY_DOWNLOAD:-0}" == 1 ]]; then
-    got=$(rc cat "${REMOTE}/daily/${file}" | sha256sum | cut -d' ' -f1)
+    got=$(rc cat "${REMOTE}/daily/${file}" | sha256sum | cut -d' ' -f1) \
+        || fail "download check failed for daily/${file}"
     [[ "${got}" == "${sha}" ]] || fail "download check: sha256 ${got} != ${sha}"
     log "download check ok"
 fi
@@ -245,8 +249,10 @@ if [[ -n "${newest_weekly}" ]]; then
     if (( ($(date -u -d "${n}" +%s) - $(date -u -d "${d}" +%s)) < 6 * 86400 )); then make_weekly=0; fi
 fi
 if ((make_weekly)); then
-    rc copyto "${REMOTE}/daily/${file}" "${REMOTE}/weekly/${file}"
-    rc copyto "${REMOTE}/daily/${file}.sha256" "${REMOTE}/weekly/${file}.sha256"
+    rc copyto "${REMOTE}/daily/${file}" "${REMOTE}/weekly/${file}" \
+        || fail "weekly copy failed for weekly/${file}"
+    rc copyto "${REMOTE}/daily/${file}.sha256" "${REMOTE}/weekly/${file}.sha256" \
+        || fail "weekly upload failed for weekly/${file}.sha256"
     log "weekly copy weekly/${file}"
 fi
 
@@ -256,7 +262,8 @@ prune() {
     mapfile -t old < <(rc lsf "${REMOTE}/${dir}/" 2>/dev/null | grep -E '\.tar\.zst(\.gpg)?$' | sort -r | tail -n +$((keep + 1)))
     for f in "${old[@]}"; do
         [[ -n "${f}" ]] || continue
-        rc deletefile "${REMOTE}/${dir}/${f}"
+        rc deletefile "${REMOTE}/${dir}/${f}" \
+            || fail "prune failed for ${dir}/${f}"
         rc deletefile "${REMOTE}/${dir}/${f}.sha256" 2>/dev/null || true
         log "pruned ${dir}/${f}"
     done
@@ -264,6 +271,7 @@ prune() {
 prune daily "${DAILY_KEEP}"
 prune weekly "${WEEKLY_KEEP}"
 
-now=$(rc size "${REMOTE}" --json | jq -r '"\(.count) objects, \(.bytes) bytes"')
+now=$(rc size "${REMOTE}" --json | jq -r '"\(.count) objects, \(.bytes) bytes"') \
+    || fail "cannot read bucket size after upload for ${REMOTE}"
 echo "OK ${TARGET} ${file} $(stamp) size=${size} sha256=${sha} bucket=${now}" > "${STATE}/last"
 log "done; bucket now ${now}"
