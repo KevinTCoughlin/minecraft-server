@@ -202,6 +202,15 @@ grep -q '| MSPT 1m avg | 12.2 | 4.50 |' "$mspt_work/summary.md" || fail "MSPT pa
 write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '5s 18/8/95, 10s 15/7/95, 1m 12/5/95'
 expect_verdict "$mspt_work" ACCEPT
 grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser ignored the inline 1m label"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '12/5/95 (1m), 18/8/95 (5s), 15/7/95 (10s)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed inline postfix 1m label (first)"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '18/8/95 (5s), 12/5/95 (1m), 15/7/95 (10s)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser misattributed inline postfix 1m label (middle)"
+write_fixture_run "$mspt_work/baseline" 900000 950000 10.000 '20.0, *, *' '18/8/95 (5s), 15/7/95 (10s), 12/5/95 (1m)'
+expect_verdict "$mspt_work" ACCEPT
+grep -Fq "| MSPT 1m avg | 12 | 4.50 |" "$mspt_work/summary.md" || fail "MSPT parser ignored inline postfix 1m label (last)"
 
 missing_work="$TMP/sum-missing"
 mkdir -p "$missing_work"
