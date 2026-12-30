@@ -405,6 +405,64 @@ grep -Fq "upload failed for daily/daily-20260312-033000.tar.zst" <<<"${fail_out}
 grep -Fq "FAIL r2 " "${FAIL_HOME}/.local/state/mc-offsite/last" \
     || fail "expected FAIL r2 status in state file"
 
+# Also verify mc-offsite (r2 target) updates state file to FAIL r2 instead of
+# leaving a stale OK when subsequent rclone steps fail (e.g. .sha256 upload or
+# bucket size check).
+STALE_HOME="${WORK}/stale-home"
+STALE_REMOTE="${WORK}/stale-r2"
+STALE_BIN="${WORK}/stale-bin"
+mkdir -p "${STALE_HOME}/.local/state/mc-offsite" "${STALE_HOME}/.config/mc-offsite" \
+    "${STALE_REMOTE}/daily" "${STALE_REMOTE}/weekly" "${STALE_BIN}"
+cat > "${STALE_BIN}/rclone" <<'EOF'
+#!/usr/bin/env bash
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --retries|--low-level-retries|--s3-chunk-size|--s3-upload-concurrency|--bwlimit) shift 2 ;;
+        *) shift ;;
+    esac
+done
+cmd="$1"; shift
+case "$cmd" in
+    size)
+        if [[ "${FAKE_FAIL_STEP:-}" == "size" ]]; then
+            echo "simulated size error" >&2
+            exit 1
+        fi
+        printf '{"count":1,"bytes":100}\n'
+        ;;
+    copyto)
+        src="$1"; dst="$2"
+        if [[ "${FAKE_FAIL_STEP:-}" == "sha256" && "$dst" == *.sha256 ]]; then
+            echo "simulated sha256 upload error" >&2
+            exit 1
+        fi
+        mkdir -p "$(dirname "$dst")"
+        cp "$src" "$dst"
+        ;;
+    lsjson)
+        p="$1"
+        sz=$(stat -c %s "$p" 2>/dev/null || /usr/bin/stat -f %z "$p")
+        printf '[{"Size":%s}]\n' "$sz"
+        ;;
+    lsf) ls -1 "$1" 2>/dev/null || true ;;
+    deletefile) rm -f "$1" ;;
+    cat) cat "$1" ;;
+esac
+EOF
+chmod 755 "${STALE_BIN}/rclone"
+for step in size sha256; do
+    echo "OK r2 previous-run" > "${STALE_HOME}/.local/state/mc-offsite/last"
+    if stale_out=$(HOME="${STALE_HOME}" TZ=America/Los_Angeles FAKE_FAIL_STEP="${step}" \
+        MC_BACKUP_DIR="${DST_BACKUPS}" MC_LOCK="${WORK}/stale.lock" \
+        OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="${STALE_REMOTE}" OFFSITE_MAX_AGE_H=999999 \
+        PATH="${STALE_BIN}:${DST_BIN}:${SHIM_BIN}:${PATH}" \
+        bash "${OFFSITE}" 2>&1); then
+        fail "mc-offsite r2 unexpectedly succeeded when ${step} failed: ${stale_out}"
+    fi
+    grep -Fq "FAIL r2 " "${STALE_HOME}/.local/state/mc-offsite/last" \
+        || fail "mc-offsite r2 left stale state after ${step} failure: $(cat "${STALE_HOME}/.local/state/mc-offsite/last")"
+done
+
 # 3. ShellCheck must pass cleanly (including SC2337 pipefail/grep -q checks) on
 #    the fixed ops scripts.
 if command -v shellcheck >/dev/null 2>&1; then
