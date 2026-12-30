@@ -444,13 +444,19 @@ case "$cmd" in
         sz=$(stat -c %s "$p" 2>/dev/null || /usr/bin/stat -f %z "$p")
         printf '[{"Size":%s}]\n' "$sz"
         ;;
-    lsf) ls -1 "$1" 2>/dev/null || true ;;
+    lsf)
+        if [[ "${FAKE_FAIL_STEP:-}" == "prune_lsf" && "$1" == */daily/ ]]; then
+            echo "simulated lsf error" >&2
+            exit 1
+        fi
+        ls -1 "$1" 2>/dev/null || true
+        ;;
     deletefile) rm -f "$1" ;;
     cat) cat "$1" ;;
 esac
 EOF
 chmod 755 "${STALE_BIN}/rclone"
-for step in size sha256; do
+for step in size sha256 prune_lsf; do
     echo "OK r2 previous-run" > "${STALE_HOME}/.local/state/mc-offsite/last"
     if stale_out=$(HOME="${STALE_HOME}" TZ=America/Los_Angeles FAKE_FAIL_STEP="${step}" \
         MC_BACKUP_DIR="${DST_BACKUPS}" MC_LOCK="${WORK}/stale.lock" \
