@@ -469,6 +469,89 @@ for step in size sha256 prune_lsf; do
         || fail "mc-offsite r2 left stale state after ${step} failure: $(cat "${STALE_HOME}/.local/state/mc-offsite/last")"
 done
 
+# 2e. WEEKLY_KEEP=0 must skip promoting a weekly copy (and still prune any
+#     pre-existing weekly archive) in both mc-offsite-recv and mc-offsite (r2).
+WK0_RECV="${WORK}/wk0-recv"
+mkdir -p "${WK0_RECV}/daily" "${WK0_RECV}/weekly"
+printf 'old-weekly\n' > "${WK0_RECV}/weekly/daily-20260301-033000.tar.zst"
+printf 'deadbeef  daily-20260301-033000.tar.zst\n' > "${WK0_RECV}/weekly/daily-20260301-033000.tar.zst.sha256"
+WK0_CONF="${WORK}/wk0-recv.conf"
+cat > "${WK0_CONF}" <<EOF
+DIR="${WK0_RECV}"
+MIN_FREE_GB=1
+MAX_TOTAL_GB=8
+WEEKLY_KEEP=0
+EOF
+wk0_recv_out=""
+if ! wk0_recv_out=$(TZ=America/Los_Angeles PATH="${DST_BIN}:${LARGE_DF_BIN}:${SHIM_BIN}:${PATH}" \
+    MC_OFFSITE_RECV_CONF="${WK0_CONF}" \
+    "${RECV}" put "daily-20260312-033000.tar.zst" "${UPLOAD_SIZE}" "${UPLOAD_SHA}" < "${UPLOAD_FILE}" 2>&1); then
+    fail "mc-offsite-recv put failed with WEEKLY_KEEP=0: ${wk0_recv_out}"
+fi
+if grep -Fq "weekly daily-20260312-033000.tar.zst" <<<"${wk0_recv_out}"; then
+    fail "mc-offsite-recv promoted a weekly copy when WEEKLY_KEEP=0: ${wk0_recv_out}"
+fi
+[[ ! -e "${WK0_RECV}/weekly/daily-20260301-033000.tar.zst" ]] \
+    || fail "mc-offsite-recv did not prune old weekly archive when WEEKLY_KEEP=0"
+[[ ! -e "${WK0_RECV}/weekly/daily-20260312-033000.tar.zst" ]] \
+    || fail "mc-offsite-recv left new weekly archive when WEEKLY_KEEP=0"
+
+WK0_HOME="${WORK}/wk0-home"
+WK0_REMOTE="${WORK}/wk0-r2"
+WK0_LOG="${WORK}/wk0-rclone.log"
+WK0_BIN="${WORK}/wk0-bin"
+mkdir -p "${WK0_HOME}/.config/mc-offsite" "${WK0_REMOTE}/daily" "${WK0_REMOTE}/weekly" "${WK0_BIN}"
+printf 'old-weekly\n' > "${WK0_REMOTE}/weekly/daily-20260301-033000.tar.zst"
+cat > "${WK0_BIN}/rclone" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${FAKE_RCLONE_LOG:?}"
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --retries|--low-level-retries|--s3-chunk-size|--s3-upload-concurrency|--bwlimit) shift 2 ;;
+        *) shift ;;
+    esac
+done
+cmd="$1"; shift
+case "$cmd" in
+    size) printf '{"count":1,"bytes":100}\n' ;;
+    copyto)
+        src="$1"; dst="$2"
+        mkdir -p "$(dirname "$dst")"
+        cp "$src" "$dst"
+        ;;
+    lsjson)
+        p="$1"
+        sz=$(stat -c %s "$p" 2>/dev/null || /usr/bin/stat -f %z "$p")
+        printf '[{"Size":%s}]\n' "$sz"
+        ;;
+    lsf) ls -1 "$1" 2>/dev/null || true ;;
+    deletefile) rm -f "$1" ;;
+    cat) cat "$1" ;;
+esac
+EOF
+chmod 755 "${WK0_BIN}/rclone"
+: > "${WK0_LOG}"
+wk0_offsite_out=""
+if ! wk0_offsite_out=$(HOME="${WK0_HOME}" TZ=America/Los_Angeles \
+    FAKE_RCLONE_LOG="${WK0_LOG}" \
+    MC_BACKUP_DIR="${DST_BACKUPS}" MC_LOCK="${WORK}/wk0.lock" \
+    OFFSITE_TARGET=r2 OFFSITE_RCLONE_REMOTE="${WK0_REMOTE}" OFFSITE_MAX_AGE_H=999999 \
+    OFFSITE_WEEKLY_KEEP=0 \
+    PATH="${WK0_BIN}:${DST_BIN}:${SHIM_BIN}:${PATH}" \
+    bash "${OFFSITE}" 2>&1); then
+    fail "mc-offsite r2 failed with OFFSITE_WEEKLY_KEEP=0: ${wk0_offsite_out}"
+fi
+if grep -Fq "weekly copy " <<<"${wk0_offsite_out}"; then
+    fail "mc-offsite promoted a weekly copy when OFFSITE_WEEKLY_KEEP=0: ${wk0_offsite_out}"
+fi
+if grep -Fq "copyto " "${WK0_LOG}" && grep -Fq "/weekly/" "${WK0_LOG}" && grep -qE "copyto .*${WK0_REMOTE}/weekly/" "${WK0_LOG}"; then
+    fail "mc-offsite invoked rclone copyto into weekly/ when OFFSITE_WEEKLY_KEEP=0: $(cat "${WK0_LOG}")"
+fi
+[[ ! -e "${WK0_REMOTE}/weekly/daily-20260301-033000.tar.zst" ]] \
+    || fail "mc-offsite did not prune old weekly archive when OFFSITE_WEEKLY_KEEP=0"
+[[ ! -e "${WK0_REMOTE}/weekly/daily-20260312-033000.tar.zst" ]] \
+    || fail "mc-offsite left new weekly archive when OFFSITE_WEEKLY_KEEP=0"
+
 # 3. ShellCheck must pass cleanly (including SC2337 pipefail/grep -q checks) on
 #    the fixed ops scripts.
 if command -v shellcheck >/dev/null 2>&1; then

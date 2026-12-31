@@ -94,16 +94,18 @@ put)
     mv -f "${part}" "${final}"
     echo "${sha}  ${name}" > "${final}.sha256"
     # Weekly copy: a hardlink (no extra space until the daily copy is pruned).
-    newest_weekly=$(archives weekly | head -1)
-    make_weekly=1
-    if [[ -n "${newest_weekly}" ]]; then
-        age_days=$(( ($(date -u -d "$(name_date "${name}")" +%s) - $(date -u -d "$(name_date "${newest_weekly}")" +%s)) / 86400 ))
-        ((age_days >= WEEKLY_EVERY_DAYS)) || make_weekly=0
-    fi
-    if ((make_weekly)); then
-        ln -f "${final}" "${DIR}/weekly/${name}"
-        echo "${sha}  ${name}" > "${DIR}/weekly/${name}.sha256"
-        echo "weekly ${name}"
+    if ((WEEKLY_KEEP > 0)); then
+        newest_weekly=$(archives weekly | head -1)
+        make_weekly=1
+        if [[ -n "${newest_weekly}" ]]; then
+            age_days=$(( ($(date -u -d "$(name_date "${name}")" +%s) - $(date -u -d "$(name_date "${newest_weekly}")" +%s)) / 86400 ))
+            ((age_days >= WEEKLY_EVERY_DAYS)) || make_weekly=0
+        fi
+        if ((make_weekly)); then
+            ln -f "${final}" "${DIR}/weekly/${name}"
+            echo "${sha}  ${name}" > "${DIR}/weekly/${name}.sha256"
+            echo "weekly ${name}"
+        fi
     fi
     prune
     note "stored ${name} (${size} bytes)"
