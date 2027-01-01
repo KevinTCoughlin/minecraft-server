@@ -28,7 +28,7 @@ bash_scripts() {
         case "$f" in
             *.sh) printf '%s\n' "$f" ;;
             *)
-                if head -n 1 "$f" | grep -q bash; then
+                if grep -q bash < <(head -n 1 "$f"); then
                     printf '%s\n' "$f"
                 fi
                 ;;

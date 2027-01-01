@@ -31,8 +31,9 @@ backup_count=$(find "$BACKUP_DIR" -type f -name 'minecraft-backup-*.tar.gz' | wc
 # Test archives use controlled, whitespace-free names.
 # shellcheck disable=SC2012
 latest_backup=$(ls -1t "$BACKUP_DIR"/minecraft-backup-*.tar.gz | head -1)
-tar -tzf "$latest_backup" | grep -q '^parkour/level.dat$'
-tar -tzf "$latest_backup" | grep -q '^world/level.dat$'
+archive_listing=$(tar -tzf "$latest_backup")
+grep -q '^parkour/level.dat$' <<< "$archive_listing"
+grep -q '^world/level.dat$' <<< "$archive_listing"
 
 # Relative BACKUP_DIR and SERVER_DIR must resolve against the caller's cwd,
 # not against SERVER_DIR after backup.sh changes into it.
@@ -71,6 +72,8 @@ if ! command -v jq >/dev/null 2>&1; then
     exit 1
 fi
 (
+    # update-paper.sh reads this guard when sourced (SC2034 false positive).
+    # shellcheck disable=SC2034
     UPDATE_PAPER_SOURCE_ONLY=1
     # shellcheck disable=SC1091
     source "$ROOT_DIR/scripts/update-paper.sh"

@@ -59,7 +59,7 @@ echo "Waiting up to ${STARTUP_TIMEOUT}s for Done (no memory limit)..."
 elapsed=0
 ready=0
 while [[ "$elapsed" -lt "$STARTUP_TIMEOUT" ]]; do
-    if ! docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null | grep -qx true; then
+    if ! grep -qx true < <(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null); then
         docker logs "$NAME" >"$LOG_FILE" 2>&1 || true
         cat "$LOG_FILE" >&2 || true
         echo "Container exited before the server finished starting" >&2

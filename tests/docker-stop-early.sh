@@ -77,7 +77,7 @@ start_epoch=$(date -d "$started" +%s)
 
 signaled_at=""
 while true; do
-    if ! docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null | grep -qx true; then
+    if ! grep -qx true < <(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null); then
         docker logs "$NAME" >"$LOG_FILE" 2>&1 || true
         fail "Container exited before SIGTERM"
     fi

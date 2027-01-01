@@ -312,7 +312,7 @@ for id in \
     sha256:current1 sha256:fresh3 sha256:prev20 sha256:dad4444 sha256:dadprev \
     sha256:local1 sha256:stopped1 sha256:counted1 sha256:danguse sha256:dangprev
 do
-    if grep -F 'image rm' "$real_log" | grep -F -q "$id"; then
+    if grep -F -q "$id" < <(grep -F 'image rm' "$real_log"); then
         fail "removed a protected image ${id}"
     fi
 done

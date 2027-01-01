@@ -24,7 +24,7 @@ bash_scripts() {
         case "$f" in
             *.sh) printf '%s\n' "$f" ;;
             *)
-                if head -n 1 "$f" | grep -q bash; then
+                if grep -q bash < <(head -n 1 "$f"); then
                     printf '%s\n' "$f"
                 fi
                 ;;
@@ -201,7 +201,7 @@ grep -q 'mc world' <<<"$mc_help" || fail "admin kit help is missing mc world"
 
 grep -q 'Environment=MC_WORLD=dev' "${ROOT_DIR}/ops/offsite/systemd/mc-offsite.service" \
     || fail "offsite unit does not pin MC_WORLD=dev"
-if find "${ROOT_DIR}/deploy" -name 'mc-r2-*' -o -name 'mc-rcon' -o -name 'mc-players' | grep -q .; then
+if [[ -n "$(find "${ROOT_DIR}/deploy" \( -name 'mc-r2-*' -o -name 'mc-rcon' -o -name 'mc-players' \) -print -quit)" ]]; then
     fail "deploy tree contains a script that ops/ already owns"
 fi
 

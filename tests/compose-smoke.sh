@@ -63,7 +63,7 @@ echo "Waiting up to ${STARTUP_TIMEOUT}s for Done..."
 elapsed=0
 ready=0
 while [[ "$elapsed" -lt "$STARTUP_TIMEOUT" ]]; do
-    if ! docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null | grep -qx true; then
+    if ! grep -qx true < <(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null); then
         save_logs
         cat "$LOG_FILE" >&2 || true
         echo "Container exited before the server finished starting" >&2
@@ -160,8 +160,8 @@ read -r rootfs_ro caps security memory < <(
     docker inspect -f '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} {{.HostConfig.Memory}}' "$CONTAINER"
 )
 [[ "$rootfs_ro" == "true" ]] || { echo "Root filesystem is not read-only"; exit 1; }
-printf '%s\n' "$caps" | grep -q 'ALL' || { echo "Capabilities were not dropped: $caps"; exit 1; }
-printf '%s\n' "$security" | grep -q 'no-new-privileges' || {
+grep -q 'ALL' <<< "$caps" || { echo "Capabilities were not dropped: $caps"; exit 1; }
+grep -q 'no-new-privileges' <<< "$security" || {
     echo "no-new-privileges is not set: $security"
     exit 1
 }

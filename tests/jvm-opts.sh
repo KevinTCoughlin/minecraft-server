@@ -13,7 +13,7 @@ fail() {
 assert_contains() {
     local haystack="$1"
     local needle="$2"
-    if ! printf '%s\n' "$haystack" | grep -F -x -q -- "$needle"; then
+    if ! grep -F -x -q -- "$needle" <<< "$haystack"; then
         printf '%s\n' "$haystack" >&2
         fail "missing flag: $needle"
     fi
@@ -22,7 +22,7 @@ assert_contains() {
 assert_absent() {
     local haystack="$1"
     local needle="$2"
-    if printf '%s\n' "$haystack" | grep -F -q -- "$needle"; then
+    if grep -F -q -- "$needle" <<< "$haystack"; then
         printf '%s\n' "$haystack" >&2
         fail "unexpected flag matching: $needle"
     fi
@@ -412,7 +412,7 @@ if command -v java >/dev/null 2>&1; then
                     printf '%s\n' "$err" >&2
                     fail "Java rejected flags for MEMORY_MODE=$mode GC_TYPE=$gc"
                 }
-                if printf '%s\n' "$err" | grep -Eiq 'unrecognized|ignoring option|error:'; then
+                if grep -Eiq 'unrecognized|ignoring option|error:' <<< "$err"; then
                     printf '%s\n' "$err" >&2
                     fail "Java warned about flags for MEMORY_MODE=$mode GC_TYPE=$gc"
                 fi
@@ -433,7 +433,7 @@ if command -v java >/dev/null 2>&1; then
                     printf '%s\n' "$err" >&2
                     fail "Java rejected compact-header flags for GC_TYPE=$gc"
                 }
-                if printf '%s\n' "$err" | grep -Eiq 'unrecognized|ignoring option|error:'; then
+                if grep -Eiq 'unrecognized|ignoring option|error:' <<< "$err"; then
                     printf '%s\n' "$err" >&2
                     fail "Java warned about compact-header flags for GC_TYPE=$gc"
                 fi
